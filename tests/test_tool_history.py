@@ -4,9 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import flagstop
-import sessions
-import usage
+from flagstop import server, sessions, usage
 
 
 def response(kind, **fields):
@@ -95,7 +93,7 @@ class ToolHistoryTest(unittest.TestCase):
         self.assertEqual(messages[1]["text"], "tool10")
         session = dict(messages=messages, status="idle", cwd="/example", sid="thread", agent="codex")
         usage.finish(session, {})
-        flagstop.decorate(session, {})
+        server.decorate(session, {})
         self.assertEqual(session["usage"]["total"], 1)
         self.assertEqual(session["status"], "waiting")
 

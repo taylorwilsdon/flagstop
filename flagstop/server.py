@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Flagstop — one local process, no persistent server state."""
 import argparse
 import hashlib
@@ -16,13 +15,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-import git_info
-import launch
-import subagents
-from history import History
-from limits import Limits
-from sessions import discover
-from unfinished import Unfinished
+from . import git_info, launch, subagents
+from .history import History
+from .limits import Limits
+from .sessions import discover
+from .unfinished import Unfinished
 
 ROOT = Path(__file__).resolve().parent
 FILES = {"/": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"),
@@ -453,8 +450,8 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = handle_request
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+def main():
+    parser = argparse.ArgumentParser(prog="flagstop", description=__doc__)
     parser.add_argument("--port", default=8765, type=int)
     parser.add_argument("--open", action="store_true", help="Open Flagstop in your browser")
     args = parser.parse_args()

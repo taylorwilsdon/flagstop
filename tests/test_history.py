@@ -7,9 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-import history
-import pricing
-import sessions
+from flagstop import history, pricing, sessions
 
 SID = "00000000-0000-0000-0000-000000000000"
 

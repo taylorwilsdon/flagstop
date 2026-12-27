@@ -16,10 +16,9 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from pathlib import Path
 
-import git_info
-import sessions
-from history import file_stamp
-from limits import SEARCH_PATH
+from . import git_info, sessions
+from .history import file_stamp
+from .limits import SEARCH_PATH
 
 RETAIN = 30 * 86400
 MAX_AGE, MIN_AGE = 120, 5

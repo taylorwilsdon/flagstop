@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {railGit,gitSummary,worktrees,mergeInfo} from './web/git.mjs'
+import {railGit,gitSummary,worktrees,mergeInfo} from '../flagstop/web/git.mjs'
 
 const pr={repo:'org/demo',number:9,base:'main',head:'a'.repeat(40),title:'Fix <img src=x> & "quotes"',
   methods:['SQUASH','REBASE'],revision:'rev',reason:''}

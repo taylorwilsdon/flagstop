@@ -10,13 +10,15 @@ Flagstop is a personal macOS dashboard for live Claude Code, Codex and Antigravi
 
 ## Where to change things
 
+The app is the `flagstop/` package and tests live in `tests/`. Paths below are relative to `flagstop/`, except the launchers in the project root. Use relative imports inside the package.
+
 - **`sessions.py`** discovers live processes and reads provider data. Match the terminal on stdin (file descriptor 0). Daemons can hold unrelated terminal handles. Claude binaries may have version numbers for names. For shared Codex daemons, attach a transcript only when the match is unique. For agy, use open presence locks to identify active conversations.
 - **`launch.py`** lists models, efforts and recent directories for new sessions and builds the start command. Only catalog values, a quoted existing directory and the UUID of a known Claude session may reach that command.
 - **`history.py`** totals token usage across every recent transcript, live or not. JSONL files are read incrementally, so keep parsers line by line and count each request once.
 - **`pricing.py`** and **`prices.json`** estimate API list costs offline. Take rates from a published source, never from memory.
 - **`limits.py`** reads plan quota through each provider's CLI. Only use commands that spend no model tokens, and never read credentials directly.
 - **`unfinished.py`** finds work that closed Claude sessions left behind. Prove it with Git and GitHub where possible. Hiding real work is worse than showing extra. Only call a model when the user clicks, with tools disabled and conversation text on stdin.
-- **`flagstop.py`** combines session metadata with visible terminal prompts, serves the UI and validates actions. Keep `ORDER` in sync with `groups` in `web/app.js`. Register new static assets in `FILES`.
+- **`server.py`** combines session metadata with visible terminal prompts, serves the UI and validates actions. Keep `ORDER` in sync with `groups` in `web/app.js`. Register new static assets in `FILES`.
 - **`iterm.js`** runs under macOS JavaScript for Automation via `osascript`. Pass data as JSON on stdin. Keep user text out of script source and shell commands, apart from the quoted directory in `launch.py`.
 - **`web/`** contains the browser UI. Preserve keyboard navigation, per-session drafts, scroll position and the user's selection across refreshes. Check narrow windows and both themes. Escape transcript and terminal content before rendering HTML.
 - **`Flagstop.command`** and **`login.sh`** handle startup. Both check the default port and the HTML title. Update them together if either changes.
@@ -29,9 +31,9 @@ Flagstop is a personal macOS dashboard for live Claude Code, Codex and Antigravi
 
 ## Verify changes
 
-Run `python3 -m unittest -v` from the project root. Keep tests small and focused. Mock `flagstop.discover` and `flagstop.iterm` for action tests. Cover a changed pane or closed session when touching reply routing.
+Run `python3 -m unittest -v` and `node --test tests/*.mjs` from the project root. Keep tests small and focused. Mock `flagstop.server.discover` and `flagstop.server.iterm` for action tests. Cover a changed pane or closed session when touching reply routing.
 
-- Verify UI changes with code inspection and focused tests first. Use a browser only if an issue remains unresolved and requires browser inspection. In that case, run `python3 flagstop.py --port 8766` and visit `http://127.0.0.1:8766/` with synthetic fixtures to investigate the specific issue.
+- Verify UI changes with code inspection and focused tests first. Use a browser only if an issue remains unresolved and requires browser inspection. In that case, run `python3 -m flagstop --port 8766` and visit `http://127.0.0.1:8766/` with synthetic fixtures to investigate the specific issue.
 - For launcher changes, run `zsh -n Flagstop.command` and `bash -n login.sh`. Installing the LaunchAgent changes the user's login settings.
 - Use a disposable session for end-to-end input checks. Never send test input to the user's active conversations. If a needed check is blocked by browser access, port binding or Automation, report which checks were simulated or skipped.
 

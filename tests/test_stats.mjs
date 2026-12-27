@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   formatUsd, formatPct, formatDuration, formatDelta, chronotypeSummary, buildMarkdownSummary
-} from './web/stats.mjs'
+} from '../flagstop/web/stats.mjs'
 
 test('formats currency, percentages, durations and deltas', () => {
   assert.equal(formatUsd(0), '$0.00')

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {splitDismissed,unfinishedPage} from './web/unfinished.mjs'
+import {splitDismissed,unfinishedPage} from '../flagstop/web/unfinished.mjs'
 
 const item={key:'work:a',stamp:'1',kind:'branch',title:'<img src=x>',ref:'~/a & b',at:1,live:false,url:null,
   cwd:'~/a "b"',evidence:['1 <b>commit'],sessions:[]}

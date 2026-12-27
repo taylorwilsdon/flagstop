@@ -7,7 +7,7 @@ A local dashboard for interactive Claude Code, Codex and Antigravity (`agy`) ses
 ```sh
 git clone https://github.com/taylorwilsdon/flagstop.git
 cd flagstop
-python3 flagstop.py --open
+python3 -m flagstop --open
 ```
 
 You need [iTerm2](https://iterm2.com/) to read terminals, reply and start sessions, plus at least one of the supported agent CLIs.
@@ -29,7 +29,7 @@ Press **N** or the **+** beside the session filter. Pick a harness, a directory 
 - Press **/** to search titles, directories, agents, models, plans, terminal names or recently used tools, MCP servers, skills and plugins. Use **J** and **K** to move between sessions. **?** lists shortcuts.
 - **Needs input** includes detected terminal prompts and idle conversations ending in a question. Status is inferred from the agent's local records and visible screen. It can lag, miss a prompt or mistake a question for a request.
 - In conversation view, **R** focuses the reply box. Enter sends, Shift+Enter adds a line. Unsent drafts stay in the tab until reload. Replies paste into the existing terminal input and press Return.
-- Assistant replies render Markdown locally with [markdown-it](web/vendor/markdown-it.LICENSE), including nested lists, fenced code and pipe tables. Scroll wide tables sideways. HTTP and HTTPS links open in a new tab. Images show their alt text, and local file links show the destination on hover. User messages and the terminal stay plain text.
+- Assistant replies render Markdown locally with [markdown-it](flagstop/web/vendor/markdown-it.LICENSE), including nested lists, fenced code and pipe tables. Scroll wide tables sideways. HTTP and HTTPS links open in a new tab. Images show their alt text, and local file links show the destination on hover. User messages and the terminal stay plain text.
 - Press **T** to toggle terminal view. Flagstop streams the active iTerm2 pane incrementally, matches its iTerm2 theme colors (defaulting to Solarized Dark) and preserves selection on unchanged lines. Review the screen, then **click inside the terminal** or press **R** to focus it. While focused, typing, arrows, Tab, Esc, Enter and Ctrl shortcuts go directly to iTerm2. **Shift+Enter** adds a line. **⌘V** pastes without pressing Return. Click outside or press **Shift+Esc** to use dashboard shortcuts again.
 - Terminal input joins any draft already in iTerm2. Avoid typing in both places at once. Screen updates can lag. Losing focus, a changed prompt or a failed send can discard queued keys. Check the terminal before retrying. The external arrow opens the corresponding iTerm2 pane.
 - For read-only sessions, check **System Settings → Privacy & Security → Automation** and confirm that iTerm2 is running. A terminal outside iTerm2 or Claude in shell mode cannot receive input from Flagstop.
@@ -84,7 +84,7 @@ Open the token count under a conversation title for the model, input and output 
 
 - **Codex** uses the latest thread total in the rollout, falling back to the local thread database. Plan and limit snapshots come from that conversation's Codex events. Ambiguous terminal matches show no usage.
 - **Claude Code** uses the latest saved usage totals plus subsequent distinct assistant responses. Flagstop checks the session owner's account and organization against Claude's local profile before showing its plan and cached limits.
-- **Antigravity** uses model requests from the conversation database. For a local plan label, put `{"agy": "Google AI Pro"}` in `plans.json` next to `flagstop.py`. Optional `claude` and `codex` labels also apply to all matched sessions of that agent missing a reported plan. Labels do not supply limits. This file is ignored by Git.
+- **Antigravity** uses model requests from the conversation database. For a local plan label, put `{"agy": "Google AI Pro"}` in `plans.json` in the project root. Optional `claude` and `codex` labels also apply to all matched sessions of that agent missing a reported plan. Labels do not supply limits. This file is ignored by Git.
 
 **Recent** marks a subtotal from a bounded history (4 MiB of log data or up to 256 Antigravity requests within 4 MiB). **≈** marks a rough estimate from visible messages at four characters per token when no counters are available. This can miss tool calls, hidden context and older turns.
 
@@ -92,7 +92,7 @@ Open the token count under a conversation title for the model, input and output 
 
 The header shows tokens used in the last 24 hours across Claude Code, Codex and Antigravity, with a bar for each one's share: orange for Claude Code, black (white in dark mode) for Codex and blue for Antigravity. Hover over it for percentages. Open it to compare the last hour, 24 hours, 7 days and 30 days by harness and model, with cached input, other input and output totals. Hover over a number for the exact count. It refreshes every 30 seconds.
 
-Dollar figures estimate what each request would cost at standard API list prices, in the style of [ccusage](https://github.com/ryoppippi/ccusage). They are not what a subscription bills. Cache reads, 5-minute and 1-hour cache writes and long-prompt surcharges are priced separately. Fast, priority and batch tiers, tool fees and cache storage are ignored. Prices live in `prices.json`, a December 2026 snapshot of [LiteLLM's price list](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json), so nothing is fetched at runtime. Edit that file to change a rate or add a model, then restart Flagstop. Models without a price are named below the table and left out of the totals.
+Dollar figures estimate what each request would cost at standard API list prices, in the style of [ccusage](https://github.com/ryoppippi/ccusage). They are not what a subscription bills. Cache reads, 5-minute and 1-hour cache writes and long-prompt surcharges are priced separately. Fast, priority and batch tiers, tool fees and cache storage are ignored. Prices live in `flagstop/prices.json`, a December 2026 snapshot of [LiteLLM's price list](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json), so nothing is fetched at runtime. Edit that file to change a rate or add a model, then restart Flagstop. Models without a price are named below the table and left out of the totals.
 
 Local and open-weight models show a plain-English name and a **Local** or **Open weights** badge wherever models are listed (tracker, session usage, composer target, subagents and Stats), for example `Qwen 4 35B A3B` with `Local · GGUF Q4_K_M`. Hover the badge for the size, active parameters, quantization and the exact model ID. The display name is decoded from the model ID itself, so it works for any harness and does not need a per-model entry.
 
@@ -116,7 +116,7 @@ When Codex shares a daemon, Flagstop first looks for a unique workspace match. I
 
 iTerm2 Automation opens tabs for new sessions, reads matching panes and sends input after rechecking the session, terminal, pane and foreground process. No accessibility or simulated global keystrokes are used. The server listens only on IPv4 loopback, checks browser origins and serves assets locally. Other local processes can access it. Use on a trusted Mac and avoid forwarding the port. No conversation history is written by Flagstop. It leaves your Mac only when you click **Review with Claude**. The usage tracker reads each recent log once per server run, then only new data, and keeps token counts in memory.
 
-Run `python3 -m unittest` for the smoke tests. With Node.js available, `node --test test_*.mjs` checks the browser renderers.
+Run `python3 -m unittest` for the smoke tests. With Node.js available, `node --test tests/*.mjs` checks the browser renderers.
 
 ## Contributing
 
@@ -124,4 +124,4 @@ See [AGENTS.md](AGENTS.md) for the code layout, safety rules and checks. Never i
 
 ## License
 
-[MIT](LICENSE). The bundled markdown-it is also MIT licensed, see [its license](web/vendor/markdown-it.LICENSE).
+[MIT](LICENSE). The bundled markdown-it is also MIT licensed, see [its license](flagstop/web/vendor/markdown-it.LICENSE).

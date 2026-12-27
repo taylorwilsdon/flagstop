@@ -12,7 +12,7 @@ from collections import defaultdict
 from contextlib import suppress
 from functools import lru_cache
 
-import sessions
+from . import sessions
 
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 AGY_BIN = shutil.which("agy") or str(sessions.HOME / ".local/bin/agy")

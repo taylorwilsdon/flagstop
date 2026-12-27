@@ -6,8 +6,8 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
-import git_info as git
-from flagstop import Flagstop
+from flagstop import git_info as git
+from flagstop.server import Flagstop
 
 
 SHA = "a" * 40
@@ -64,8 +64,8 @@ class CheckoutTest(unittest.TestCase):
                     "https://github.com/org/demo?foo", "git@github.com:org/..", "file:///repo"]:
             self.assertIsNone(git.origin(url))
 
-    @patch("git_info.pulls", return_value=({}, ""))
-    @patch("git_info.checkout", return_value=LOCAL)
+    @patch("flagstop.git_info.pulls", return_value=({}, ""))
+    @patch("flagstop.git_info.checkout", return_value=LOCAL)
     def test_share_remote_cache_and_retire_old_directories(self, checkout, pulls):
         cache = git.Git()
         self.addCleanup(cache.workers.shutdown)
@@ -81,9 +81,9 @@ class CheckoutTest(unittest.TestCase):
         self.assertFalse(cache.cache)
 
 
-@patch("git_info.GH", "gh")
+@patch("flagstop.git_info.GH", "gh")
 class PullTest(unittest.TestCase):
-    @patch("git_info.github")
+    @patch("flagstop.git_info.github")
     def test_exact_head_and_parent_matches(self, api):
         unrelated = dict(PR, headRepository={"nameWithOwner": "other/demo"})
         parent = repository(dict(PR, number=7), nameWithOwner="up/demo")
@@ -94,7 +94,7 @@ class PullTest(unittest.TestCase):
         self.assertEqual([(p["repo"], p["number"]) for p in second["pulls"]],
                          [("org/demo", 42), ("up/demo", 7)])
 
-    @patch("git_info.github")
+    @patch("flagstop.git_info.github")
     def test_blocked_states_still_link(self, api):
         for changes in [dict(isDraft=True), dict(headRefOid="b"*40), dict(mergeStateStatus="DIRTY"),
                         dict(mergeStateStatus="UNKNOWN"), dict(isMergeQueueEnabled=True)]:
@@ -106,7 +106,7 @@ class PullTest(unittest.TestCase):
         api.return_value = dict(repository=repository(PR, viewerPermission="READ"))
         self.assertFalse(git.pulls("org/demo")[0]["topic"][0]["methods"])
 
-    @patch("git_info.subprocess.run")
+    @patch("flagstop.git_info.subprocess.run")
     def test_timeout_never_retries_merge(self, run):
         run.side_effect = subprocess.TimeoutExpired("gh", 6)
         self.assertIn("error", git.merge(dict(id="PR_sample", head=SHA), "SQUASH"))
@@ -125,14 +125,14 @@ class MergeTest(unittest.TestCase):
 
         self.session = dict(id="agy-1", tty="tty", cwd="/example", status="idle", updated=0, messages=[])
         self.pane = dict(pane="pane", screen="")
-        self.discover = mock("flagstop.discover", side_effect=lambda: [self.session.copy()])
-        self.iterm = mock("flagstop.iterm", return_value={"terminals": {"tty": self.pane}})
-        mock("git_info.GH", new="gh")
-        self.api = mock("git_info.github", return_value=dict(repository=repository(PR)))
-        self.local = mock("git_info.checkout", return_value=deepcopy(LOCAL))
+        self.discover = mock("flagstop.server.discover", side_effect=lambda: [self.session.copy()])
+        self.iterm = mock("flagstop.server.iterm", return_value={"terminals": {"tty": self.pane}})
+        mock("flagstop.git_info.GH", new="gh")
+        self.api = mock("flagstop.git_info.github", return_value=dict(repository=repository(PR)))
+        self.local = mock("flagstop.git_info.checkout", return_value=deepcopy(LOCAL))
         self.app = Flagstop()
         self.info = git.describe(LOCAL, git.pulls("org/demo"))
-        mock("git_info.Git.views", return_value={"/example": self.info})
+        mock("flagstop.git_info.Git.views", return_value={"/example": self.info})
         data = self.app.view("")
         self.assertEqual(data["sessions"][0]["git"]["count"], 2)
         pr = data["detail"]["git"]["trees"][1]["pulls"][0]

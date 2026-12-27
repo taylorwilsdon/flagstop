@@ -5,9 +5,9 @@ from contextlib import suppress
 from functools import lru_cache
 from pathlib import Path
 
-import sessions
-from tool_history import arguments
-from tool_use import ToolUse, valid
+from . import sessions
+from .tool_history import arguments
+from .tool_use import ToolUse, valid
 
 LIMIT = 24
 TAIL = 128 * 1024

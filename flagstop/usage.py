@@ -8,7 +8,7 @@ from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
-PLANS = Path(__file__).with_name("plans.json")
+PLANS = Path(__file__).resolve().parents[1] / "plans.json"
 MAX_COUNT = 2**53 - 1  # exact integers in the browser
 
 

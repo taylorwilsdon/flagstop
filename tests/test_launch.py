@@ -4,14 +4,14 @@ import time
 import unittest
 from unittest.mock import patch
 
-import launch
-from flagstop import Flagstop
+from flagstop import launch
+from flagstop.server import Flagstop
 
 CATALOG = {"models": [launch.model("big", efforts=["low", "high"]), launch.model("fixed")],
            "efforts": ["low"]}
 
 
-@patch("launch.choices", return_value=CATALOG)
+@patch("flagstop.launch.choices", return_value=CATALOG)
 class CommandTest(unittest.TestCase):
     def test_defaults_pass_no_flags(self, _):
         self.assertEqual(launch.command("claude", "/tmp"), "cd -- /tmp && claude")
@@ -33,7 +33,7 @@ class CommandTest(unittest.TestCase):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 launch.command(*args)
 
-    @patch("flagstop.iterm", return_value={"tty": "/dev/ttys009"})
+    @patch("flagstop.server.iterm", return_value={"tty": "/dev/ttys009"})
     def test_launch_sends_the_command(self, bridge, _):
         result = Flagstop().launch(dict(agent="claude", cwd="/tmp", model="", effort=""))
         self.assertEqual(result["tty"], "/dev/ttys009")
@@ -46,15 +46,15 @@ class DirectoryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as frequent, tempfile.TemporaryDirectory() as latest:
             records = [(latest, now), (frequent, now - 86400), (frequent, now - 2 * 86400),
                        ("/missing", now), (None, now)]
-            with patch("launch.claude_history", return_value=records), \
-                    patch("launch.codex_history", side_effect=OSError), \
-                    patch("launch.agy_history", return_value=[("/tmp", now - 90 * 86400)]):
+            with patch("flagstop.launch.claude_history", return_value=records), \
+                    patch("flagstop.launch.codex_history", side_effect=OSError), \
+                    patch("flagstop.launch.agy_history", return_value=[("/tmp", now - 90 * 86400)]):
                 self.assertEqual(launch.recent_directories(), [frequent, latest])
 
 
 class FollowTest(unittest.TestCase):
-    @patch("flagstop.iterm", return_value={})
-    @patch("flagstop.discover")
+    @patch("flagstop.server.iterm", return_value={})
+    @patch("flagstop.server.discover")
     def test_selection_follows_a_new_conversation_id(self, discover, _):
         discover.return_value = [dict(id="codex-7-abc", tty="/dev/ttys001", messages=[], updated=0,
                                       cwd="/tmp", status="idle")]

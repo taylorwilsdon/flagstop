@@ -7,9 +7,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-import flagstop
-import sessions
-import subagents
+from flagstop import server, sessions, subagents
 
 
 def write(path, *records):
@@ -63,7 +61,7 @@ class SubagentTest(unittest.TestCase):
         self.assertEqual([(r["task"], r["status"]) for r in rows], [("Audit", "running"), ("Tests", "failed")])
         self.assertEqual((rows[0]["name"], rows[0]["tools"]), ("Explore", ["Bash git diff"]))
         self.assertNotIn("private", json.dumps(rows))
-        with patch("sessions.json_lines", side_effect=AssertionError):
+        with patch("flagstop.sessions.json_lines", side_effect=AssertionError):
             self.assertEqual(rows, self.rows())
         write(log, assistant(call("z", "Read", file_path="/private/test.py")))
         meta.write_text(json.dumps(dict(toolUseId="a", finished=True)))
@@ -140,14 +138,14 @@ class SubagentTest(unittest.TestCase):
         row, = self.rows("agy")
         self.assertEqual((row["name"], row["status"], row["tools"]), ("Explorer", "running", ["view_file"]))
 
-    @patch("flagstop.iterm", return_value={})
-    @patch("flagstop.discover")
+    @patch("flagstop.server.iterm", return_value={})
+    @patch("flagstop.server.discover")
     def test_view_keeps_logs_private_and_only_reads_selected_session(self, discover, bridge):
         write(self.path, assistant(call("a", "Agent", description="Review")))
         session = dict(tty="/dev/ttys001", messages=[], updated=0, cwd="/tmp", status="idle",
                        _log=self.path, agent="claude")
         discover.return_value = [dict(session, id=sid, sid=sid) for sid in ("other", "parent")]
-        app = flagstop.Flagstop()
+        app = server.Flagstop()
         with patch.object(app.git, "views", return_value={}):
             view = app.view("parent")
         self.assertEqual(view["detail"]["subagents"][0]["task"], "Review")

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {toolRow} from './web/html.mjs'
+import {toolRow} from '../flagstop/web/html.mjs'
 
 test('chat rows pair each action with an explicit outcome',()=>{
   const command={text:'exec_command',target:'npm test'}

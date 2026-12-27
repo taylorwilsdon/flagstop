@@ -1,7 +1,7 @@
 """Collect recent tool names and link provider events to chat rows."""
 import re
 
-from tool_history import ToolHistory, arguments, target
+from .tool_history import ToolHistory, arguments, target
 
 NAME = re.compile(r"[\w.-][\w.:-]{0,127}")
 PLUGIN_COMMAND = re.compile(r"<command-name>/([\w.-]+:[\w.:-]+)</command-name>")

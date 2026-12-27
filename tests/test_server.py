@@ -8,8 +8,9 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from flagstop import Handler, Flagstop, terminate
-from sessions import parse_processes
+from flagstop.history import History
+from flagstop.server import Flagstop, Handler, terminate
+from flagstop.sessions import parse_processes
 
 
 class SmokeTest(unittest.TestCase):
@@ -27,8 +28,8 @@ n/dev/ttys002""".splitlines())
         self.assertFalse(daemon["tty"])
         self.assertEqual(tui["tty"], "/dev/ttys002")
 
-    @patch("flagstop.iterm")
-    @patch("flagstop.discover")
+    @patch("flagstop.server.iterm")
+    @patch("flagstop.server.discover")
     def test_revalidate_inputs(self, discover, bridge):
         session = dict(id="agy-42", tty="/dev/ttys002", pid=42, messages=[], updated=0,
                        cwd="/tmp", status="idle")
@@ -53,8 +54,8 @@ n/dev/ttys002""".splitlines())
         with self.assertRaises(ValueError):
             app.act(dict(s, action="enter"))
 
-    @patch("flagstop.iterm")
-    @patch("flagstop.discover")
+    @patch("flagstop.server.iterm")
+    @patch("flagstop.server.discover")
     def test_terminal_input(self, discover, bridge):
         session = dict(id="agy-42", tty="/dev/ttys002", pid=42, messages=[], updated=0,
                        cwd="/tmp", status="idle")
@@ -84,8 +85,8 @@ n/dev/ttys002""".splitlines())
                                   ("type", "\x7f"), ("type", "\x03"), ("paste", "a\nb"),
                                   ("type", "\r")])
 
-    @patch("flagstop.iterm")
-    @patch("flagstop.discover")
+    @patch("flagstop.server.iterm")
+    @patch("flagstop.server.discover")
     def test_terminal_guards(self, discover, bridge):
         app = Flagstop()
         for action, text in [("type", ""), ("type", "a\nb"), ("type", "\r"), ("type", "\x03"),
@@ -107,8 +108,8 @@ n/dev/ttys002""".splitlines())
             app.act(dict(s, action="paste", text="hi"))
         self.assertTrue(all(c.kwargs["action"] == "scan" for c in bridge.call_args_list))
 
-    @patch("flagstop.iterm")
-    @patch("flagstop.discover")
+    @patch("flagstop.server.iterm")
+    @patch("flagstop.server.discover")
     def test_terminal_fast_poll_and_theme_cache(self, discover, bridge):
         session = dict(id="claude-7", tty="/dev/ttys003", pid=7, messages=[], updated=0,
                        cwd="/tmp", status="idle")
@@ -173,8 +174,8 @@ n/dev/ttys002""".splitlines())
         bridge.side_effect = lambda **_: {"error": "This iTerm2 pane has closed."}
         self.assertTrue(app.terminal(s["id"], s["pane"], s["tty"], "")["stale"])
 
-    @patch("flagstop.iterm")
-    @patch("flagstop.discover")
+    @patch("flagstop.server.iterm")
+    @patch("flagstop.server.discover")
     def test_terminal_keys_batch_and_prompt_guard(self, discover, bridge):
         session = dict(id="agy-9", tty="/dev/ttys009", pid=9, messages=[], updated=0,
                        cwd="/tmp", status="idle")
@@ -225,9 +226,9 @@ n/dev/ttys002""".splitlines())
                 app.act(dict(s, action="keys", steps=bad))
         discover.assert_not_called()
 
-    @patch("flagstop.terminate")
-    @patch("flagstop.iterm")
-    @patch("flagstop.discover")
+    @patch("flagstop.server.terminate")
+    @patch("flagstop.server.iterm")
+    @patch("flagstop.server.discover")
     def test_kill(self, discover, bridge, terminate):
         session = dict(id="agy-9", tty="/dev/ttys009", pid=9, messages=[], updated=0,
                        cwd="/tmp", status="working")
@@ -260,7 +261,6 @@ n/dev/ttys002""".splitlines())
                 self.assertEqual(child.returncode, -expected)
 
     def test_http(self):
-        from history import History
         hist = History()
         def request(path, origin):
             client, server = socket.socketpair()
@@ -285,7 +285,7 @@ n/dev/ttys002""".splitlines())
         self.assertIn(b"403 Forbidden", request("/api/sessions", "https://example.org"))
         self.assertIn(b"403 Forbidden", request("/api/terminal?id=a", "https://example.org"))
         self.assertIn(b"403 Forbidden", request("/api/stats", "https://example.org"))
-        with patch("flagstop.discover", return_value=[]):
+        with patch("flagstop.server.discover", return_value=[]):
             body = request("/api/sessions", origin).split(b"\r\n\r\n")[1]
             self.assertEqual(json.loads(body)["sessions"], [])
         body = request("/api/terminal?id=missing&pane=p&tty=/dev/ttys001", origin).split(b"\r\n\r\n")[1]

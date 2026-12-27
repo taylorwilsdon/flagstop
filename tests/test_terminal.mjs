@@ -17,10 +17,10 @@ import {
   detectPromptAnchor,
   locateCursorFromDiff,
   predictTerminal,
-} from './web/terminal.mjs'
+} from '../flagstop/web/terminal.mjs'
 
 function loadItermBridge(overrides = {}) {
-  const src = readFileSync(new URL('./iterm.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../flagstop/iterm.js', import.meta.url), 'utf8')
   const ctx = {
     ObjC: {import() {}},
     Application: () => ({}),

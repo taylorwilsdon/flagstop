@@ -5,8 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import sessions
-import usage
+from flagstop import sessions, usage
 
 
 class UsageTest(unittest.TestCase):

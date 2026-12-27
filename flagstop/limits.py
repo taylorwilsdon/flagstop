@@ -11,7 +11,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import sessions
+from . import sessions
 
 MAX_AGE = 300
 MIN_AGE = 10  # even when a refresh is requested

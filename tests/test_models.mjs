@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {describeModel, modelName, modelDescriptor} from './web/models.mjs'
-import {modelBadge, subagentRow} from './web/html.mjs'
-import {buildMarkdownSummary} from './web/stats.mjs'
+import {describeModel, modelName, modelDescriptor} from '../flagstop/web/models.mjs'
+import {modelBadge, subagentRow} from '../flagstop/web/html.mjs'
+import {buildMarkdownSummary} from '../flagstop/web/stats.mjs'
 
 test('pretty-prints GGUF quantizations from any harness', () => {
   const qwen = describeModel('unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M')

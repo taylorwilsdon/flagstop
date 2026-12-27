@@ -12,8 +12,8 @@ from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
-import usage
-from tool_use import ToolUse, valid
+from . import usage
+from .tool_use import ToolUse, valid
 
 HOME = Path.home()
 CLAUDE = Path(os.getenv("CLAUDE_CONFIG_DIR", HOME / ".claude"))

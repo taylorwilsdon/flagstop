@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-import limits
+from flagstop import limits
 
 
 class LimitsTest(unittest.TestCase):

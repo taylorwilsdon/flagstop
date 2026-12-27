@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import sessions
+from flagstop import sessions
 
 
 class ToolUseTest(unittest.TestCase):
@@ -81,7 +81,7 @@ class ToolUseTest(unittest.TestCase):
                  for i in range(40)]
         result = self.read("codex", *calls)
         self.assertEqual(result["tools"], ["tool"+str(i) for i in reversed(range(8, 40))])
-        with patch("sessions.json_lines", side_effect=AssertionError):
+        with patch("flagstop.sessions.json_lines", side_effect=AssertionError):
             session = dict(agent="codex")
             sessions.read_log(session, self.path)
             self.assertEqual(session["toolUse"], result)

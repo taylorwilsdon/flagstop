@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {markdown} from './web/markdown.mjs'
+import {markdown} from '../flagstop/web/markdown.mjs'
 
 test('tables with optional outer pipes, escaped delimiters and alignment',()=>{
   for (const pipe of ['', '|']) {

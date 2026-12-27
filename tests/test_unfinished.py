@@ -6,9 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import launch
-import unfinished
-from flagstop import Flagstop
+from flagstop import launch, unfinished
+from flagstop.server import Flagstop
 
 SID = "00000000-0000-4000-8000-00000000000{}"
 CLOSED = "2099-01-01T00:00:00Z"
@@ -29,11 +28,12 @@ class UnfinishedTest(unittest.TestCase):
         self.root = self.base / "demo"
         self.root.mkdir()
         self.known = {}
-        for target, value in {"sessions.CLAUDE": self.base / "claude", "unfinished.git_info.GH": "gh"}.items():
+        for target, value in {"flagstop.sessions.CLAUDE": self.base / "claude",
+                              "flagstop.unfinished.git_info.GH": "gh"}.items():
             patcher = patch(target, value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        patcher = patch("unfinished.pulls", side_effect=lambda repo, numbers: self.known)
+        patcher = patch("flagstop.unfinished.pulls", side_effect=lambda repo, numbers: self.known)
         self.pulls = patcher.start()
         self.addCleanup(patcher.stop)
         self.git("init", "-b", "main")
@@ -131,7 +131,7 @@ class UnfinishedTest(unittest.TestCase):
         self.session(3, "main", entrypoint="sdk-cli")
         work = unfinished.Unfinished()
         self.assertEqual(work.summary({live})["pending"], 1)
-        with patch("unfinished.ask", return_value={0: dict(why="Unanswered", next="Answer")}) as ask:
+        with patch("flagstop.unfinished.ask", return_value={0: dict(why="Unanswered", next="Answer")}) as ask:
             result = work.review({live})
             work.review({live})
         ask.assert_called_once()
@@ -152,7 +152,7 @@ class UnfinishedTest(unittest.TestCase):
                 raise ValueError("No")
             return {}
 
-        with patch("unfinished.BATCH", 1), patch("unfinished.ask", side_effect=ask):
+        with patch("flagstop.unfinished.BATCH", 1), patch("flagstop.unfinished.ask", side_effect=ask):
             with self.assertRaises(ValueError):
                 work.review()
         self.assertEqual(work.summary()["pending"], 1)
@@ -160,8 +160,8 @@ class UnfinishedTest(unittest.TestCase):
     def test_ask_disables_tools_and_keeps_text_out_of_arguments(self):
         thread = dict(title="Secret title", prompt="", reply="", pulls=set())
         reply = json.dumps(dict(structured_output=dict(unfinished=[dict(id=0, why="w", next="n")])))
-        with patch("unfinished.shutil.which", return_value="/bin/claude"), \
-                patch("unfinished.subprocess.run", return_value=subprocess.CompletedProcess([], 0, reply)) as run:
+        with patch("flagstop.unfinished.shutil.which", return_value="/bin/claude"), \
+                patch("flagstop.unfinished.subprocess.run", return_value=subprocess.CompletedProcess([], 0, reply)) as run:
             self.assertEqual(unfinished.ask([thread], {}), {0: dict(why="w", next="n")})
         command = run.call_args.args[0]
         self.assertEqual(command[command.index("--tools") + 1], "")
@@ -169,8 +169,8 @@ class UnfinishedTest(unittest.TestCase):
         self.assertNotIn("Secret title", " ".join(command))
         self.assertIn("Secret title", run.call_args.kwargs["input"])
 
-    @patch("flagstop.iterm", return_value={"tty": "/dev/ttys009"})
-    @patch("flagstop.discover", return_value=[])
+    @patch("flagstop.server.iterm", return_value={"tty": "/dev/ttys009"})
+    @patch("flagstop.server.discover", return_value=[])
     def test_resume_uses_the_recorded_directory_and_rejects_others(self, discover, bridge):
         sid = self.session()
         app = Flagstop()

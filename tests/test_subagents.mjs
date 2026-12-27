@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {subagentSummary,subagentRow} from './web/html.mjs'
+import {subagentSummary,subagentRow} from '../flagstop/web/html.mjs'
 
 test('subagent summary previews active work and handles an empty session',()=>{
   assert.equal(subagentSummary([]),'')

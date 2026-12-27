@@ -7,11 +7,12 @@ file="$HOME/Library/LaunchAgents/$label.plist"
 case "${1:-}" in
   install)
     mkdir -p "$(dirname "$file")"
-    /usr/bin/python3 - "$file" "$label" "$(cd "$(dirname "$0")" && pwd)/flagstop.py" <<'PY'
+    /usr/bin/python3 - "$file" "$label" "$(cd "$(dirname "$0")" && pwd)" <<'PY'
 import plistlib, sys
-_, file, label, script = sys.argv
+_, file, label, root = sys.argv
 with open(file, "wb") as out:
-    plistlib.dump(dict(Label=label, ProgramArguments=["/usr/bin/python3", script],
+    plistlib.dump(dict(Label=label, ProgramArguments=["/usr/bin/python3", "-m", "flagstop"],
+                       WorkingDirectory=root,
                        KeepAlive=True, ThrottleInterval=30), out)
 PY
     launchctl bootout "$domain/$label" 2>/dev/null || true
