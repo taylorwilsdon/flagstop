@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flagstop</title>
+<link rel="icon" href="/mark.svg">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="/mark.svg" width="29" height="29" alt="">Flagstop</div>
+  <div id="live"><i></i><span>Connecting</span></div>
+  <nav class="tabs" aria-label="View">
+    <button data-view="sessions" class="active" aria-current="page"><b data-icon="chat"></b><span>Sessions</span><em id="tab-count">0</em></button>
+    <button data-view="stats"><b data-icon="chart"></b><span>Stats</span></button>
+    <button data-view="unfinished"><b data-icon="clock"></b><span>Unfinished</span><em id="unfinished-count" hidden></em></button>
+  </nav>
+  <div class="tools">
+    <details id="tracker">
+      <summary title="Token usage across all sessions"><span>Counting tokens…</span><svg id="shares" viewBox="0 0 100 8" preserveAspectRatio="none" role="img"></svg><span id="left"></span><b data-icon="chevron"></b></summary>
+      <div><section id="limits"><p>Checking limits…</p></section><div id="totals"></div></div>
+    </details>
+    <span id="machine"><b data-icon="mac"></b><span></span></span>
+    <button id="refresh" title="Refresh sessions" data-icon="refresh"></button>
+    <button id="theme" title="Toggle dark mode" data-icon="moon"></button>
+    <button id="help" title="Keyboard shortcuts (?)" data-icon="keyboard"></button>
+  </div>
+</header>
+<main>
+  <aside>
+    <div class="rail-title"><h1>Sessions</h1><span id="count">0</span>
+      <div class="filter-wrap">
+        <button id="filter" title="Filter by agent" aria-expanded="false" data-icon="filter"></button>
+        <div id="providers" hidden></div>
+      </div>
+      <button id="new" title="New session (N)" data-icon="plus"></button>
+    </div>
+    <label class="search"><b data-icon="search"></b><input type="search" placeholder="Search sessions" aria-label="Search sessions" id="query" autocomplete="off"><kbd>/</kbd></label>
+    <div id="sessions"></div>
+  </aside>
+  <section id="conversation">
+    <div id="empty"><img width="42" src="/mark.svg" alt=""><h2>Looking for sessions…</h2><p></p></div>
+    <div id="thread" hidden>
+      <div class="thread-top">
+        <button id="back" title="Back to sessions" data-icon="back"></button>
+        <div id="identity"></div>
+        <div class="mode">
+          <button data-mode="chat" data-icon="chat" title="Conversation"></button>
+          <button data-mode="terminal" data-icon="terminal" title="Live terminal"></button>
+        </div>
+        <button id="focus" data-icon="external" title="Show in iTerm2"></button>
+        <button id="kill" data-icon="power" title="End session and close its iTerm2 pane"></button>
+      </div>
+      <section id="git" aria-label="Git" hidden>
+        <div class="git-line">
+          <button id="git-toggle" aria-controls="worktrees" aria-expanded="false"></button>
+          <div id="git-pr"></div>
+        </div>
+        <div id="worktrees" hidden></div>
+      </section>
+      <details id="subagents" hidden>
+        <summary></summary>
+        <ul aria-label="Recent subagent activity"></ul>
+      </details>
+      <details id="usage">
+        <summary></summary>
+        <div id="breakdown"></div>
+      </details>
+      <div id="context"></div>
+      <div id="scroll">
+        <div id="content"></div>
+        <textarea id="terminal-input" aria-label="Live terminal input" aria-describedby="terminal-hint"
+          autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" hidden></textarea>
+      </div>
+      <div class="bottom">
+        <button id="latest" data-icon="down" title="Scroll to latest" hidden></button>
+        <div id="terminal-echo" hidden><span class="echo-label">›</span><span class="echo-text"></span><span class="term-caret"></span></div>
+        <div id="terminal-hint" hidden><i></i><span class="hint-text">Click the terminal or press R to type</span><span class="term-meta"></span></div>
+        <form id="composer">
+          <textarea rows="1" id="reply" maxlength="12000" aria-label="Reply"></textarea>
+          <div class="compose-row">
+            <span id="target"></span>
+            <span class="hint">Shift + Enter for a new line</span>
+            <button id="send" title="Send reply (Enter)" data-icon="send" disabled></button>
+          </div>
+        </form>
+        <div id="notice" hidden></div>
+      </div>
+    </div>
+  </section>
+</main>
+<section id="stats-view" aria-label="Usage statistics" hidden></section>
+<section id="unfinished-view" aria-label="Unfinished work" hidden></section>
+<div id="toast" role="status" hidden></div>
+<dialog id="merge" aria-labelledby="merge-title">
+  <div><h2 id="merge-title">Merge pull request</h2><button data-icon="close" title="Close"></button></div>
+  <section></section>
+  <label>Merge method<select></select></label>
+  <p>Only the pushed commit history is included. Local changes stay in the worktree.</p>
+  <footer><button id="cancel-merge" autofocus>Cancel</button><button id="confirm-merge">Confirm merge</button></footer>
+</dialog>
+<dialog id="launcher" aria-labelledby="launcher-title">
+  <div><h2 id="launcher-title">New session</h2><button title="Close" data-icon="close"></button></div>
+  <form>
+    <fieldset id="harness" aria-label="Harness"></fieldset>
+    <label>Directory<input name="cwd" required autocomplete="off" spellcheck="false" placeholder="~/path/to/project"></label>
+    <div id="recent" aria-label="Recent directories"></div>
+    <div class="choices">
+      <label>Model<select name="model"></select></label>
+      <label>Effort<select name="effort"></select></label>
+    </div>
+    <p id="launch-error" role="alert" hidden></p>
+    <button id="start">Start session</button>
+  </form>
+</dialog>
+<dialog id="shortcuts">
+  <div><h2>Keyboard shortcuts</h2><button title="Close" data-icon="close"></button></div>
+  <p>Search sessions <kbd>/</kbd></p><p>New session <kbd>N</kbd></p><p>Toggle stats <kbd>S</kbd></p><p>Toggle unfinished work <kbd>U</kbd></p><p>Next / previous session <span><kbd>J</kbd> <kbd>K</kbd></span></p>
+  <p>Focus reply or terminal <kbd>R</kbd></p><p>Toggle terminal <kbd>T</kbd></p><p>Send reply <kbd>Enter</kbd></p>
+  <p>Leave terminal input <kbd>Shift + Esc</kbd></p>
+  <p>Leave reply or go back <kbd>Esc</kbd></p>
+</dialog>
+</body>
+</html>
