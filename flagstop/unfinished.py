@@ -60,6 +60,10 @@ def plural(count, noun):
 
 
 def inside(path, root):
+    if os.name == "nt":
+        p = path.replace("\\", "/").rstrip("/").lower()
+        r = root.replace("\\", "/").rstrip("/").lower()
+        return p == r or p.startswith(r + "/")
     return path == root or path.startswith(root.rstrip("/") + "/")
 
 
@@ -225,13 +229,16 @@ def ask(threads, known):
                              pulls=[f"#{key[1]} {known[key]['state']}" for key in t["pulls"] if key in known]))
              for index, t in enumerate(threads)]
     env = dict(os.environ, PATH=os.path.dirname(binary) + os.pathsep + SEARCH_PATH)
+    kwargs = {"encoding": "utf-8", "errors": "replace"}
+    if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
     try:
         result = subprocess.run(
             [binary, "-p", "--model", "haiku", "--safe-mode", "--tools", "", "--no-session-persistence",
              "--strict-mcp-config", "--system-prompt", PROMPT, "--output-format", "json",
              "--json-schema", json.dumps(SCHEMA)],
             input="\n".join(lines), capture_output=True, text=True, check=True, timeout=150, env=env,
-            cwd=Path.home())
+            cwd=Path.home(), **kwargs)
         rows = json.loads(result.stdout)["structured_output"]["unfinished"]
         return {row["id"]: dict(why=row["why"][:300], next=row["next"][:300]) for row in rows}
     except ERRORS as exc:

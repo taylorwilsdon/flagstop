@@ -6,6 +6,7 @@ import os
 import re
 import sqlite3
 import subprocess
+import sys
 from collections import defaultdict
 from contextlib import closing, suppress
 from datetime import datetime
@@ -15,15 +16,366 @@ from pathlib import Path
 from . import usage
 from .tool_use import ToolUse, valid
 
+IS_MAC = sys.platform == "darwin"
+IS_LINUX = sys.platform.startswith("linux")
+IS_WIN = sys.platform == "win32"
+
 HOME = Path.home()
 CLAUDE = Path(os.getenv("CLAUDE_CONFIG_DIR", HOME / ".claude"))
 CODEX = Path(os.getenv("CODEX_HOME", HOME / ".codex"))
 AGY = HOME / ".gemini/antigravity-cli"
 UUID = re.compile(r"[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}")
+TTY_RE = re.compile(r"^/dev/(?:ttys\d+|pts/\d+|tty\d+)$")
+AGENT_CMDS = ("claude", "codex", "agy")
+VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 READ_ERRORS = (OSError, sqlite3.Error, ValueError, KeyError, TypeError, IndexError, AttributeError)
 
 
+def _match_agent_cmd(name, args=()):
+    """Identify a Claude Code, Codex or Antigravity process from its name or argv."""
+    base = os.path.basename(name or "").lower()
+    if base.endswith(".exe"):
+        base = base[:-4]
+    if base in AGENT_CMDS or VERSION_RE.fullmatch(base):
+        return base
+    if args:
+        arg0 = os.path.basename(args[0]).lower()
+        if arg0.endswith(".exe"):
+            arg0 = arg0[:-4]
+        if arg0 in AGENT_CMDS or VERSION_RE.fullmatch(arg0):
+            return arg0
+        if base in ("node", "nodejs", "bun") and len(args) > 1:
+            script = args[1].replace("\\", "/").lower()
+            sbase = os.path.basename(script)
+            if sbase in AGENT_CMDS:
+                return sbase
+            if "/claude-code/" in script or "@anthropic-ai/claude-code" in script:
+                return "claude"
+            if "/@openai/codex/" in script or "/codex-cli/" in script:
+                return "codex"
+            if "/antigravity-cli/" in script:
+                return "agy"
+    return ""
+
+
+def _record_open_path(proc, value):
+    if value.endswith(".lock") and UUID.fullmatch(Path(value).stem):
+        path = Path(value)
+        if path.parent in (AGY / "presence", CODEX / "thread-writer-locks"):
+            proc["locks"].append(path.stem)
+    elif value.endswith(".jsonl"):
+        path = Path(value)
+        with suppress(ValueError):
+            if path.is_relative_to(CODEX / "sessions") and UUID.fullmatch(path.stem[-36:]):
+                proc["logs"][path.stem[-36:]] = path
+
+
+def _lock_pid(path):
+    with suppress(OSError, ValueError):
+        raw = path.read_bytes()[:256].decode("utf-8", errors="ignore").strip()
+        if not raw:
+            return None
+        if raw.isdigit():
+            return int(raw)
+        if raw.startswith("{"):
+            data = json.loads(raw)
+            if isinstance(data, dict) and isinstance(data.get("pid"), int) and not isinstance(data.get("pid"), bool):
+                return data["pid"]
+    return None
+
+
+def processes_linux(proc_root=Path("/proc"), uid=None):
+    """Discover live agent processes from Linux /proc without requiring lsof."""
+    if uid is None:
+        uid = os.getuid()
+    found = []
+    with suppress(OSError):
+        entries = list(os.scandir(proc_root))
+    if "entries" not in locals():
+        return found
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        pdir = Path(entry.path)
+        try:
+            if pdir.stat().st_uid != uid:
+                continue
+            comm = (pdir / "comm").read_text(errors="replace").strip()
+        except OSError:
+            continue
+        args = ()
+        cmd = _match_agent_cmd(comm)
+        if not cmd:
+            with suppress(OSError):
+                raw = (pdir / "cmdline").read_bytes()
+                args = tuple(part.decode(errors="replace") for part in raw.split(b"\x00") if part)
+            cmd = _match_agent_cmd(comm, args)
+        if not cmd:
+            continue
+        pid = int(entry.name)
+        proc = dict(pid=pid, cmd=cmd, cwd="", tty="", logs={}, locks=[])
+        with suppress(OSError):
+            proc["cwd"] = os.readlink(pdir / "cwd")
+        with suppress(OSError):
+            fd0 = os.readlink(pdir / "fd" / "0")
+            if TTY_RE.fullmatch(fd0):
+                proc["tty"] = fd0
+        with suppress(OSError):
+            for fd in os.scandir(pdir / "fd"):
+                with suppress(OSError):
+                    _record_open_path(proc, os.readlink(fd.path))
+        found.append(proc)
+    return found
+
+
+def _win_read_unicode_string(k32, handle, buf, offset, ptr_size):
+    import ctypes
+    length = int.from_bytes(buf[offset:offset + 2], "little")
+    ptr_off = offset + (8 if ptr_size == 8 else 4)
+    addr = int.from_bytes(buf[ptr_off:ptr_off + ptr_size], "little")
+    if not length or not addr or length > 65536:
+        return ""
+    raw = ctypes.create_string_buffer(length)
+    read = ctypes.c_size_t(0)
+    if not k32.ReadProcessMemory(handle, ctypes.c_void_p(addr), raw, length, ctypes.byref(read)):
+        return ""
+    return raw.raw[:read.value].decode("utf-16-le", errors="replace").rstrip("\x00")
+
+
+def _win_read_terminal_env(k32, handle, env_addr):
+    """Extract only non-sensitive terminal identifiers from a process environment block."""
+    import ctypes
+    if not env_addr:
+        return {}
+    wanted = {}
+    keys = ("WEZTERM_PANE", "WT_SESSION")
+    chunks = bytearray()
+    chunk_size = 4096
+    max_bytes = 262144
+    buf = ctypes.create_string_buffer(chunk_size)
+    read = ctypes.c_size_t(0)
+    offset = 0
+    while offset < max_bytes:
+        if not k32.ReadProcessMemory(handle, ctypes.c_void_p(env_addr + offset), buf, chunk_size, ctypes.byref(read)):
+            break
+        n = read.value
+        if n < 2:
+            break
+        chunks.extend(buf.raw[:n])
+        # Double NUL UTF-16LE marks end of environment block.
+        if b"\x00\x00\x00\x00" in chunks[max(0, len(chunks) - n - 4):]:
+            break
+        offset += n
+    if not chunks:
+        return wanted
+    text = bytes(chunks).decode("utf-16-le", errors="ignore")
+    for entry in text.split("\x00"):
+        if not entry:
+            break
+        k, sep, v = entry.partition("=")
+        if sep:
+            ku = k.upper()
+            if ku in keys and v:
+                wanted[ku] = v
+                if len(wanted) == len(keys):
+                    break
+    return wanted
+
+
+def _win_peb_info(pid):
+    """Read CWD, command line, console flag and terminal env vars from a Windows process PEB."""
+    import ctypes
+    from ctypes import wintypes
+    PROCESS_QUERY_INFORMATION = 0x0400
+    PROCESS_VM_READ = 0x0010
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    ntdll = ctypes.WinDLL("ntdll")
+    ptr_size = ctypes.sizeof(ctypes.c_void_p)
+
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.CloseHandle.restype = wintypes.BOOL
+    k32.ReadProcessMemory.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p,
+                                      ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+    k32.ReadProcessMemory.restype = wintypes.BOOL
+    ntdll.NtQueryInformationProcess.argtypes = [wintypes.HANDLE, ctypes.c_ulong, ctypes.c_void_p,
+                                                ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong)]
+    ntdll.NtQueryInformationProcess.restype = ctypes.c_long
+
+    handle = k32.OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, False, pid)
+    if not handle:
+        return None
+    try:
+        pbi = ctypes.create_string_buffer(ptr_size * 6)
+        ret_len = ctypes.c_ulong(0)
+        if ntdll.NtQueryInformationProcess(handle, 0, pbi, len(pbi), ctypes.byref(ret_len)) != 0:
+            return None
+        peb_addr = int.from_bytes(pbi.raw[ptr_size:ptr_size * 2], "little")
+        if not peb_addr:
+            return None
+        peb_off = 0x20 if ptr_size == 8 else 0x10
+        pp_ptr_buf = ctypes.create_string_buffer(ptr_size)
+        read = ctypes.c_size_t(0)
+        if not k32.ReadProcessMemory(handle, ctypes.c_void_p(peb_addr + peb_off),
+                                     pp_ptr_buf, ptr_size, ctypes.byref(read)):
+            return None
+        pp_addr = int.from_bytes(pp_ptr_buf.raw, "little")
+        if not pp_addr:
+            return None
+        pp_size = 0x90 if ptr_size == 8 else 0x50
+        pp_buf = ctypes.create_string_buffer(pp_size)
+        if not k32.ReadProcessMemory(handle, ctypes.c_void_p(pp_addr), pp_buf, pp_size, ctypes.byref(read)):
+            return None
+        raw = pp_buf.raw
+        console_handle = int.from_bytes(raw[0x10:0x10 + ptr_size], "little")
+        invalid_handles = {0, (1 << (ptr_size * 8)) - 1, (1 << (ptr_size * 8)) - 2, (1 << (ptr_size * 8)) - 3}
+        has_console = console_handle not in invalid_handles
+        cwd_off = 0x38 if ptr_size == 8 else 0x24
+        cmd_off = 0x70 if ptr_size == 8 else 0x40
+        env_off = 0x80 if ptr_size == 8 else 0x48
+        cwd = _win_read_unicode_string(k32, handle, raw, cwd_off, ptr_size)
+        if len(cwd) > 3 and cwd.endswith(("\\", "/")):
+            cwd = cwd.rstrip("\\/")
+        cmdline = _win_read_unicode_string(k32, handle, raw, cmd_off, ptr_size)
+        env_addr = int.from_bytes(raw[env_off:env_off + ptr_size], "little")
+        env = _win_read_terminal_env(k32, handle, env_addr)
+        return dict(cwd=cwd, cmdline=cmdline, has_console=has_console, env=env)
+    finally:
+        k32.CloseHandle(handle)
+
+
+def _win_snapshot_processes():
+    """Return [(pid, ppid, exe_name)] via Win32 Toolhelp32 snapshot."""
+    import ctypes
+    from ctypes import wintypes
+    TH32CS_SNAPPROCESS = 0x00000002
+    INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_void_p),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", wintypes.LONG),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", wintypes.WCHAR * 260),
+        ]
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+    k32.Process32FirstW.restype = wintypes.BOOL
+    k32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+    k32.Process32NextW.restype = wintypes.BOOL
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.CloseHandle.restype = wintypes.BOOL
+
+    snap = k32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+    if not snap or snap == INVALID_HANDLE_VALUE:
+        return []
+    out = []
+    try:
+        entry = PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+        if k32.Process32FirstW(snap, ctypes.byref(entry)):
+            while True:
+                out.append((int(entry.th32ProcessID), int(entry.th32ParentProcessID), entry.szExeFile))
+                if not k32.Process32NextW(snap, ctypes.byref(entry)):
+                    break
+    finally:
+        k32.CloseHandle(snap)
+    return out
+
+
+def _win_split_cmdline(cmdline):
+    if not cmdline:
+        return ()
+    parts, cur, in_quote = [], [], False
+    for ch in cmdline:
+        if ch == '"':
+            in_quote = not in_quote
+        elif ch.isspace() and not in_quote:
+            if cur:
+                parts.append("".join(cur))
+                cur = []
+        else:
+            cur.append(ch)
+    if cur:
+        parts.append("".join(cur))
+    return tuple(parts)
+
+
+def processes_windows():
+    """Discover live agent processes on Windows using Win32 APIs and agent session records."""
+    snap = _win_snapshot_processes()
+    claude_pids = set()
+    with suppress(OSError):
+        for path in (CLAUDE / "sessions").glob("*.json"):
+            if path.stem.isdigit():
+                claude_pids.add(int(path.stem))
+
+    pid_locks = defaultdict(list)
+    for folder in (AGY / "presence", CODEX / "thread-writer-locks"):
+        with suppress(OSError):
+            for lock in folder.glob("*.lock"):
+                if UUID.fullmatch(lock.stem):
+                    owner = _lock_pid(lock)
+                    if owner:
+                        pid_locks[owner].append(lock.stem)
+
+    found = []
+    for pid, _ppid, exe_name in snap:
+        if pid <= 4:
+            continue
+        cmd = _match_agent_cmd(exe_name)
+        is_node = exe_name.lower() in ("node.exe", "bun.exe")
+        if not cmd and not is_node and pid not in claude_pids:
+            continue
+        info = _win_peb_info(pid)
+        if info is None:
+            if pid not in claude_pids:
+                continue
+            info = dict(cwd="", cmdline="", has_console=True, env={})
+        args = _win_split_cmdline(info["cmdline"])
+        if not cmd:
+            cmd = _match_agent_cmd(exe_name, args) or ("claude" if pid in claude_pids else "")
+        if not cmd:
+            continue
+        lower_args = {a.lower() for a in args[1:]}
+        is_daemon = (cmd == "codex" and bool(lower_args & {"app-server", "mcp-server"}))
+        env = info["env"]
+        wez_pane = env.get("WEZTERM_PANE", "")
+        wt_session = env.get("WT_SESSION", "")
+        tty = ""
+        if not is_daemon:
+            if wez_pane.isdigit():
+                tty = f"wezterm:{wez_pane}"
+            elif wt_session:
+                tty = f"wt:{pid}"
+            elif info["has_console"]:
+                tty = f"wincon:{pid}"
+        found.append(dict(
+            pid=pid,
+            cmd=cmd,
+            cwd=info["cwd"],
+            tty=tty,
+            logs={},
+            locks=list(pid_locks.get(pid, ())),
+        ))
+    return found
+
+
 def processes():
+    if IS_LINUX:
+        return processes_linux()
+    if IS_WIN:
+        return processes_windows()
     # Claude's native binary often has just a version number as its process name.
     cmd = ["/usr/sbin/lsof", "-nP", "-a", "-u", str(os.getuid()), "-c", "codex",
            "-c", "claude", "-c", "agy", "-c", r"/^[0-9]+\.[0-9]+\.[0-9]+$/", "-Fpcfn"]
@@ -48,16 +400,10 @@ def parse_processes(lines):
         elif field == "n":
             if fd == "cwd":
                 proc["cwd"] = value
-            elif fd == "0" and re.fullmatch(r"/dev/ttys\d+", value):
+            elif fd == "0" and TTY_RE.fullmatch(value):
                 proc["tty"] = value
-            elif value.endswith(".lock") and UUID.fullmatch(Path(value).stem):
-                path = Path(value)
-                if path.parent in (AGY / "presence", CODEX / "thread-writer-locks"):
-                    proc["locks"].append(path.stem)
-            elif value.endswith(".jsonl") and value.startswith(str(CODEX / "sessions/")):
-                path = Path(value)
-                if UUID.fullmatch(path.stem[-36:]):
-                    proc["logs"][path.stem[-36:]] = path
+            else:
+                _record_open_path(proc, value)
     return found
 
 
@@ -255,8 +601,62 @@ def codex_logs(proc):
     return logs
 
 
+def _codex_starts_linux(pids, proc_root=Path("/proc")):
+    starts = {}
+    btime = None
+    with suppress(OSError):
+        for line in (proc_root / "stat").read_text(errors="replace").splitlines():
+            if line.startswith("btime "):
+                btime = int(line.split()[1])
+                break
+    if btime is None:
+        return starts
+    ticks = os.sysconf("SC_CLK_TCK")
+    for pid in pids:
+        with suppress(OSError, ValueError, IndexError):
+            stat_text = (proc_root / str(pid) / "stat").read_text(errors="replace")
+            fields = stat_text[stat_text.rindex(")") + 2:].split()
+            starts[int(pid)] = btime + int(int(fields[19]) / ticks)
+    return starts
+
+
+def _codex_starts_windows(pids):
+    import ctypes
+    from ctypes import wintypes
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.GetProcessTimes.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.FILETIME),
+                                    ctypes.POINTER(wintypes.FILETIME), ctypes.POINTER(wintypes.FILETIME),
+                                    ctypes.POINTER(wintypes.FILETIME)]
+    k32.GetProcessTimes.restype = wintypes.BOOL
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.CloseHandle.restype = wintypes.BOOL
+    starts = {}
+    for pid in pids:
+        handle = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+        if not handle:
+            continue
+        try:
+            created, exit_t, kernel_t, user_t = (wintypes.FILETIME() for _ in range(4))
+            if k32.GetProcessTimes(handle, ctypes.byref(created), ctypes.byref(exit_t),
+                                   ctypes.byref(kernel_t), ctypes.byref(user_t)):
+                ft = (created.dwHighDateTime << 32) | created.dwLowDateTime
+                unix_ts = (ft - 116444736000000000) // 10000000
+                if unix_ts > 0:
+                    starts[int(pid)] = unix_ts
+        finally:
+            k32.CloseHandle(handle)
+    return starts
+
+
 def codex_starts(pids):
     # Exclude records from earlier processes that used the same PID.
+    if IS_LINUX:
+        return _codex_starts_linux(pids)
+    if IS_WIN:
+        return _codex_starts_windows(pids)
     result = subprocess.run(["/bin/ps", "-p", ",".join(map(str, pids)), "-o", "pid=,lstart="],
                             env={"LC_ALL": "C"}, capture_output=True, text=True, timeout=2)
     starts = {}
@@ -327,6 +727,13 @@ def codex_shared(pids, candidates):
     return {}
 
 
+def _norm_cwd(path):
+    if not path:
+        return ""
+    norm = os.path.normpath(path)
+    return os.path.normcase(norm) if IS_WIN else norm
+
+
 def codex_matches(procs):
     direct, terminals, shared = {}, defaultdict(list), defaultdict(dict)
     for proc in procs:
@@ -337,13 +744,30 @@ def codex_matches(procs):
             if len(logs) == 1:
                 direct[proc["pid"]] = next(iter(logs.items()))
             elif not logs:
-                terminals[proc["cwd"]].append(proc["pid"])
+                terminals[_norm_cwd(proc["cwd"])].append(proc["pid"])
         else:
             for sid, path in logs.items():
                 with suppress(*READ_ERRORS):
                     cwd = codex_workspace(path)
                     if cwd:
-                        shared[cwd][sid] = path
+                        shared[_norm_cwd(cwd)][sid] = path
+    # On Windows, open FDs aren't exposed via /proc, so inspect active writer locks.
+    if IS_WIN and terminals:
+        lock_sids = []
+        with suppress(OSError):
+            for lock in (CODEX / "thread-writer-locks").glob("*.lock"):
+                if UUID.fullmatch(lock.stem):
+                    lock_sids.append(lock.stem)
+        if lock_sids:
+            with suppress(*READ_ERRORS), database(CODEX / "state_5.sqlite") as db:
+                for sid in lock_sids:
+                    row = db.execute("SELECT rollout_path FROM threads WHERE id=?", (sid,)).fetchone()
+                    if row and Path(row[0]).is_relative_to(CODEX / "sessions"):
+                        path = Path(row[0])
+                        with suppress(*READ_ERRORS):
+                            cwd = codex_workspace(path)
+                            if cwd:
+                                shared[_norm_cwd(cwd)].setdefault(sid, path)
     owned = {sid for sid, path in direct.values()}
     for cwd, pids in terminals.items():
         candidates = {sid: path for sid, path in shared[cwd].items() if sid not in owned}
@@ -531,10 +955,14 @@ def agy_messages(path, revision):
     return tools.history.merge(messages[::-1], positions[::-1]), totals, model, tools.summary()
 
 
-def agy(session, proc):
-    if len(proc["locks"]) != 1:
+def agy(session, proc, agy_count=0):
+    locks = proc["locks"]
+    if not locks and IS_WIN and agy_count == 1:
+        with suppress(OSError):
+            locks = [p.stem for p in (AGY / "presence").glob("*.lock") if UUID.fullmatch(p.stem)]
+    if len(locks) != 1:
         return
-    sid = session["sid"] = proc["locks"][0]
+    sid = session["sid"] = locks[0]
     with database(AGY / "conversation_summaries.db") as db:
         row = db.execute("""SELECT title,status,last_modified_time FROM conversation_summaries
                             WHERE conversation_id=?""", (sid,)).fetchone()
@@ -550,6 +978,7 @@ def agy(session, proc):
 def discover():
     procs = processes()
     matches = codex_matches(procs)
+    agy_count = sum(1 for p in procs if p.get("cmd") == "agy" and p.get("tty"))
     plans = usage.local_plans()
     sessions = []
     for proc in procs:
@@ -564,8 +993,8 @@ def discover():
                     codex(session, *matches[proc["pid"]])
             elif proc["cmd"] == "agy":
                 session["agent"] = "agy"
-                agy(session, proc)
-            elif proc["cmd"] == "claude" or re.fullmatch(r"\d+\.\d+\.\d+", proc["cmd"]):
+                agy(session, proc, agy_count=agy_count)
+            elif proc["cmd"] == "claude" or VERSION_RE.fullmatch(proc["cmd"]):
                 if proc["cmd"] == "claude":
                     session["agent"] = "claude"
                 claude(session)

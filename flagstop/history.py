@@ -146,9 +146,10 @@ def file_stamp(path):
 def _display_path(cwd):
     if not cwd:
         return "", ""
-    clean = cwd.rstrip("/") or "/"
+    clean = cwd.rstrip("/\\") or cwd[:1]
     home = str(sessions.HOME)
-    shown = re.sub(f"^{re.escape(home)}(?=/|$)", "~", clean)
+    flags = re.I if os.name == "nt" else 0
+    shown = re.sub(f"^{re.escape(home)}(?=[/\\\\]|$)", "~", clean, flags=flags)
     name = os.path.basename(clean) or shown
     return name, shown
 

@@ -17,10 +17,33 @@ MAX_AGE = 300
 MIN_AGE = 10  # even when a refresh is requested
 TIMEOUT = 20
 CLAUDE_LIMIT = re.compile(r"^Current (.+?): ([\d.]+)% used(?:.*?· resets ([^(\n]*[^(\s]))?", re.M)
-# The LaunchAgent's PATH omits the usual places these CLIs are installed.
-SEARCH_PATH = os.pathsep.join([
-    os.environ.get("PATH", os.defpath), str(Path.home() / ".local/bin"), "/opt/homebrew/bin",
-    "/usr/local/bin", *map(str, sorted(Path.home().glob(".nvm/versions/node/*/bin"), reverse=True))])
+
+
+def _search_path():
+    parts = [os.environ.get("PATH", os.defpath), str(Path.home() / ".local/bin")]
+    if os.name == "nt":
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            parts.append(str(Path(appdata) / "npm"))
+        local = os.environ.get("LOCALAPPDATA")
+        if local:
+            parts.append(str(Path(local) / "Programs/Claude"))
+        parts.append(str(Path.home() / ".cargo/bin"))
+    else:
+        parts.extend(["/opt/homebrew/bin", "/usr/local/bin",
+                      *map(str, sorted(Path.home().glob(".nvm/versions/node/*/bin"), reverse=True))])
+    return os.pathsep.join(parts)
+
+
+# Background services (LaunchAgent, systemd, Windows Run) can omit user CLI install dirs.
+SEARCH_PATH = _search_path()
+
+
+def _subproc_kwargs():
+    kwargs = {"encoding": "utf-8", "errors": "replace"}
+    if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    return kwargs
 
 
 def limit(label, used, resets=None):
@@ -33,7 +56,7 @@ def window_name(minutes):
 
 def output(command, env):
     return subprocess.run(command, capture_output=True, text=True, check=True, timeout=TIMEOUT,
-                          stdin=subprocess.DEVNULL, env=env, cwd=Path.home()).stdout
+                          stdin=subprocess.DEVNULL, env=env, cwd=Path.home(), **_subproc_kwargs()).stdout
 
 
 def claude(binary, env):
@@ -51,7 +74,8 @@ def codex(binary, env):
                 dict(method="initialized"),
                 dict(id=2, method="account/rateLimits/read")]
     with subprocess.Popen([binary, "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, text=True, env=env, cwd=Path.home()) as process:
+                          stderr=subprocess.DEVNULL, text=True, env=env, cwd=Path.home(),
+                          **_subproc_kwargs()) as process:
         timer = threading.Timer(TIMEOUT, process.terminate)
         timer.start()
         try:

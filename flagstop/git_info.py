@@ -11,8 +11,10 @@ from pathlib import Path
 
 ERRORS = (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError)
 SLUG = r"[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+"
-GH = shutil.which("gh", path=os.environ.get("PATH", "") + ":/opt/homebrew/bin:/usr/local/bin")
+_GH_EXTRA = [r"C:\Program Files\GitHub CLI"] if os.name == "nt" else ["/opt/homebrew/bin", "/usr/local/bin"]
+GH = shutil.which("gh", path=os.pathsep.join([os.environ.get("PATH", ""), *_GH_EXTRA]))
 METHODS = {"MERGE": "mergeCommitAllowed", "SQUASH": "squashMergeAllowed", "REBASE": "rebaseMergeAllowed"}
+_NO_WINDOW = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW") else {}
 
 
 def origin(url):
@@ -26,12 +28,24 @@ def origin(url):
 
 def run(cwd, *args, timeout=2):
     return subprocess.run(["git", "--no-optional-locks", "-C", cwd, *args],
-                          capture_output=True, timeout=timeout, check=True).stdout.decode(errors="replace")
+                          capture_output=True, timeout=timeout, check=True, **_NO_WINDOW).stdout.decode(errors="replace")
 
 
 def shorten(path):
     home = str(Path.home())
+    if os.name == "nt":
+        norm_p = path.replace("\\", "/")
+        norm_h = home.replace("\\", "/").rstrip("/")
+        if norm_p.lower() == norm_h.lower():
+            return "~"
+        if norm_p.lower().startswith(norm_h.lower() + "/"):
+            return "~" + norm_p[len(norm_h):]
+        return path
     return "~" + path[len(home):] if path.startswith(home + "/") else path
+
+
+def _same_path(a, b):
+    return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
 
 
 def checkout(cwd):
@@ -39,7 +53,7 @@ def checkout(cwd):
         return None
 
     try:
-        root = run(cwd, "rev-parse", "--show-toplevel").removesuffix("\n")
+        root = run(cwd, "rev-parse", "--show-toplevel").strip("\r\n")
         records = run(cwd, "worktree", "list", "--porcelain", "-z").split("\0\0")
         trees = []
         for index, record in enumerate(records):
@@ -53,11 +67,11 @@ def checkout(cwd):
             trees.append(dict(path=path, linked=index != 0, locked="locked" in fields,
                               branch=fields.get("branch", "").removeprefix("refs/heads/"),
                               head=head if head.strip("0") else ""))
-        trees.sort(key=lambda tree: tree["path"] != root)
-        if not trees or trees[0]["path"] != root:
+        trees.sort(key=lambda tree: not _same_path(tree["path"], root))
+        if not trees or not _same_path(trees[0]["path"], root):
             return None
         try:
-            repo = origin(run(cwd, "remote", "get-url", "origin").removesuffix("\n"))
+            repo = origin(run(cwd, "remote", "get-url", "origin").strip("\r\n"))
         except ERRORS:
             repo = None
         return dict(repo=repo, trees=trees)
@@ -93,7 +107,7 @@ def github(query, **variables):
     result = subprocess.run([GH, "api", "graphql", "--hostname", "github.com", "--method", "POST",
                              "--input", "-"], input=json.dumps(dict(query=query, variables=variables)).encode(),
                             env=dict(os.environ, GH_PROMPT_DISABLED="1"), timeout=6,
-                            capture_output=True, check=True)
+                            capture_output=True, check=True, **_NO_WINDOW)
     response = json.loads(result.stdout)
     if response.get("errors"):
         raise ValueError()

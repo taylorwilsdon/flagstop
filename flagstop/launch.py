@@ -41,8 +41,11 @@ def codex_choices():
 
 @lru_cache(maxsize=1)
 def agy_models():
+    kwargs = {"encoding": "utf-8", "errors": "replace"}
+    if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
     output = subprocess.run([AGY_BIN, "models"], capture_output=True, text=True,
-                            timeout=10, check=True).stdout
+                            timeout=10, check=True, **kwargs).stdout
     # Listed models already include their effort level.
     return [model(*line.split("\t", 1)) for line in output.splitlines() if "\t" in line]
 
@@ -90,7 +93,9 @@ def recent_directories(limit=8):
                     latest[path] = max(latest[path], at)
     ranked = sorted(days, key=lambda path: (len(days[path]), latest[path]), reverse=True)
     home = str(sessions.HOME)
-    return [re.sub(f"^{re.escape(home)}(?=/|$)", "~", p) for p in ranked if os.path.isdir(p)][:limit]
+    flags = re.I if os.name == "nt" else 0
+    return [re.sub(f"^{re.escape(home)}(?=[/\\\\]|$)", "~", p, flags=flags)
+            for p in ranked if os.path.isdir(p)][:limit]
 
 
 def options():
@@ -101,8 +106,8 @@ def options():
     }
 
 
-def command(agent, cwd, model_id="", effort="", resume=""):
-    """Validate a request. Empty model and effort leave the harness defaults in place."""
+def spec(agent, cwd, model_id="", effort="", resume=""):
+    """Validate a request and return (directory, argv). Empty model and effort keep defaults."""
     if agent not in CHOICES:
         raise ValueError("Choose Claude Code, Codex or Antigravity.")
     path = os.path.expanduser(cwd) if isinstance(cwd, str) else ""
@@ -127,4 +132,14 @@ def command(agent, cwd, model_id="", effort="", resume=""):
         if effort not in efforts:
             raise ValueError("That effort level is not available for this model.")
         args += ["-c", f"model_reasoning_effort={effort}"] if agent == "codex" else ["--effort", effort]
+    return path, args
+
+
+def command(agent, cwd, model_id="", effort="", resume=""):
+    """Validate a request and build the shell command that starts it."""
+    path, args = spec(agent, cwd, model_id, effort, resume)
+    if os.name == "nt":
+        quoted = "'" + path.replace("'", "''") + "'"
+        ps_args = " ".join("'" + a.replace("'", "''") + "'" for a in args)
+        return f"Set-Location -LiteralPath {quoted}; & {ps_args}"
     return f"cd -- {shlex.quote(path)} && {shlex.join(args)}"

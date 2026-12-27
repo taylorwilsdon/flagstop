@@ -1,25 +1,39 @@
 # Flagstop
 
-A local dashboard for interactive Claude Code, Codex and Antigravity (`agy`) sessions on macOS. Uses Python 3.9+, the standard macOS command-line tools and a browser. No package installation, account setup or changes to agent configuration.
+A local dashboard for interactive Claude Code, Codex and Antigravity (`agy`) sessions on **macOS, Linux and Windows**. Uses Python 3.9+, built-in OS tools and a browser. No package installation, account setup or changes to agent configuration.
 
 ## Open it
 
 ```sh
 git clone https://github.com/taylorwilsdon/flagstop.git
 cd flagstop
-python3 -m flagstop --open
+python3 -m flagstop --open    # macOS / Linux (or: py -m flagstop --open on Windows)
 ```
 
-Works with built-in **macOS Terminal**, [iTerm2](https://iterm2.com/), **tmux**, **WezTerm** and **Kitty** (with remote control enabled), plus at least one of the supported agent CLIs. Sessions running across multiple terminals at once are discovered and controlled together.
+You can also use the one-click / one-command launcher for your OS, keep it running and bookmark [Flagstop](http://127.0.0.1:8765/). Ctrl+C stops the server. Use `--port 8766` if needed.
 
-You can also double-click **Flagstop.command** in Finder. Allow macOS Automation access to Terminal or iTerm2 when prompted (Flagstop only contacts whichever app is running). Keep the launcher running and bookmark [Flagstop](http://127.0.0.1:8765/). Ctrl+C stops the server. Use `--port 8766` if needed.
+- **macOS**: Double-click **Flagstop.command** in Finder (or run `./flagstop.sh`). Allow macOS Automation access to Terminal or iTerm2 when prompted (Flagstop only contacts whichever app is running).
+- **Linux**: Run `./flagstop.sh` (or `python3 -m flagstop --open`).
+- **Windows**: Double-click **Flagstop.bat** in File Explorer (or run `py -m flagstop --open`).
 
-- **macOS Terminal** and **iTerm2** work out of the box via macOS Automation.
-- **tmux** works automatically whenever a tmux server is running — including inside Ghostty, Alacritty, Warp, VS Code or Cursor.
-- **WezTerm** works automatically via its built-in `wezterm cli` socket while WezTerm is running.
-- **Kitty** works automatically when `allow_remote_control yes` and `listen_on unix:/tmp/kitty-{kitty_pid}` (or `KITTY_LISTEN_ON`) are enabled in `kitty.conf`.
+### Supported terminals
 
-For automatic startup, stop the foreground server first, then run `./login.sh install`. This loads a per-user LaunchAgent using /usr/bin/python3 and opens Flagstop. Run `./login.sh remove` to stop and remove it. Reinstall after moving this directory. The background process may need its own Automation permission.
+Sessions running across multiple terminals at once are discovered and controlled together:
+
+- **macOS Terminal** and **iTerm2** (macOS) work out of the box via macOS Automation.
+- **Windows Terminal** and **Windows Console** (PowerShell / Command Prompt on Windows) work out of the box via built-in Win32 Console APIs — including live screen streaming and interactive typing.
+- **tmux** (macOS & Linux) works automatically whenever a tmux server is running — including inside Ghostty, Alacritty, Warp, GNOME Terminal, Konsole, VS Code or Cursor.
+- **WezTerm** (macOS, Linux & Windows) works automatically via its built-in `wezterm cli` socket while WezTerm is running.
+- **Kitty** (macOS & Linux) works automatically when `allow_remote_control yes` and `listen_on unix:/tmp/kitty-{kitty_pid}` (or `KITTY_LISTEN_ON`) are enabled in `kitty.conf`.
+- **Other Linux desktop terminals** (Ghostty, Alacritty, GNOME Terminal, Konsole, XFCE Terminal, Foot, XTerm) are discovered via `/proc` (read-only terminal view unless inside tmux/WezTerm/Kitty) and can launch new sessions automatically.
+
+### Optional auto-start at login
+
+Stop the foreground server first, then run the login installer for your platform (reinstall after moving this directory):
+
+- **macOS**: `./login.sh install` loads a per-user LaunchAgent using `/usr/bin/python3` and opens Flagstop (`./login.sh remove` stops and removes it). The background process may need its own Automation permission.
+- **Linux**: `./login.sh install` creates and enables a per-user systemd service (`~/.config/systemd/user/flagstop.service`) and opens Flagstop (`./login.sh remove` stops and removes it).
+- **Windows**: `login.cmd install` registers a per-user login entry (`HKCU\...\Run` via `pythonw.exe`, no administrator privileges required) and starts Flagstop in the background (`login.cmd remove` stops and removes it).
 
 ## Starting a session
 
@@ -36,14 +50,14 @@ Press **N** or the **+** beside the session filter. Pick a harness, a directory 
 - In conversation view, **R** focuses the reply box. Enter sends, Shift+Enter adds a line. Unsent drafts stay in the tab until reload. Replies paste into the existing terminal input and press Return.
 - Assistant replies render Markdown locally with [markdown-it](flagstop/web/vendor/markdown-it.LICENSE), including nested lists, fenced code and pipe tables. Scroll wide tables sideways. HTTP and HTTPS links open in a new tab. Images show their alt text, and local file links show the destination on hover. User messages and the terminal stay plain text.
 - Press **T** to toggle terminal view. Flagstop streams the active terminal pane incrementally, matches Terminal.app, iTerm2 and Kitty theme colors (defaulting to Solarized Dark) and preserves selection on unchanged lines.
-- In **iTerm2, tmux, WezTerm and Kitty**, review the screen, then **click inside the terminal** or press **R** to focus it. While focused, typing, arrows, Tab, Esc, Enter and Ctrl shortcuts go directly to the terminal. **Shift+Enter** adds a line. **⌘V** pastes without pressing Return. Click outside or press **Shift+Esc** to use dashboard shortcuts again.
+- In **iTerm2, tmux, WezTerm, Kitty, Windows Terminal and Windows Console**, review the screen, then **click inside the terminal** or press **R** to focus it. While focused, typing, arrows, Tab, Esc, Enter and Ctrl shortcuts go directly to the terminal. **Shift+Enter** adds a line. **⌘V** (macOS) or **Ctrl+Shift+V** (Linux / Windows) pastes without pressing Return. Click outside or press **Shift+Esc** to use dashboard shortcuts again.
 - In **macOS Terminal**, chat replies and live screen streaming work out of the box, and terminal view provides a line input (press **R** to focus, **Enter** to send a line or press **Enter** alone to confirm a prompt). Because Terminal.app's built-in scripting dictionary only provides `do script` (which always appends Return) and Flagstop never uses Accessibility or simulated global keystrokes, use the external arrow (**Show in Terminal**) when you need individual arrow keys, Esc or Ctrl shortcuts.
 - Terminal input joins any draft already in the terminal. Avoid typing in both places at once. Screen updates can lag. Losing focus, a changed prompt or a failed send can discard queued keys. Check the terminal before retrying. The external arrow opens the corresponding window, tab or pane.
-- For read-only sessions, check **System Settings → Privacy & Security → Automation** (for Terminal or iTerm2) and confirm that a supported terminal is running. A terminal without a supported backend (outside tmux) or Claude in shell mode cannot receive input from Flagstop.
+- For read-only sessions, on macOS check **System Settings → Privacy & Security → Automation** (for Terminal or iTerm2) and confirm that a supported terminal is running. On Linux, run sessions inside **tmux**, **WezTerm** or **Kitty** for live terminal control. A terminal without a supported backend or Claude in shell mode cannot receive input from Flagstop.
 
 ## Ending a session
 
-The power button beside the external arrow ends the selected session after you confirm. Flagstop rechecks the session, terminal and pane, then sends the agent SIGTERM so it can save its transcript and stop its child processes. An agent still running after five seconds is killed. Finally, Flagstop closes its pane or window (in macOS Terminal, single-tab windows close cleanly while sibling tabs in a multi-tab window stay open). Other tabs and splits stay open. Work in progress is interrupted. A shared Codex daemon keeps running.
+The power button beside the external arrow ends the selected session after you confirm. Flagstop rechecks the session, terminal and pane, then asks the agent to exit cleanly (SIGTERM on macOS/Linux, `taskkill /T` on Windows) so it can save its transcript and stop its child processes. An agent still running after five seconds is force-killed. Finally, Flagstop closes its pane or window (in macOS Terminal and Windows Terminal, sibling tabs in a multi-tab window stay open while standalone windows close cleanly). Other tabs and splits stay open. Work in progress is interrupted. A shared Codex daemon keeps running.
 
 ## Git worktrees and pull requests
 
@@ -117,11 +131,11 @@ Flagstop asks each installed CLI: `claude -p /usage`, the Codex app-server's rat
 
 ## How it works
 
-The page polls while open. The server matches the current user's live standard-input terminals via `lsof` against Claude's session records, open Codex rollouts and writer locks, and agy presence locks. It reads recent messages from local JSONL files and read-only SQLite databases. It shows up to 60 messages, using a bounded log tail. Tool output, some attachments and older messages can be missing. These formats can change with CLI updates.
+The page polls while open. The server discovers the current user's live interactive sessions — via `lsof` on macOS, `/proc` on Linux, and Win32 process/console APIs on Windows — and matches them against Claude's session records, Codex rollouts and writer locks, and agy presence locks. It reads recent messages from local JSONL files and read-only SQLite databases. It shows up to 60 messages, using a bounded log tail. Tool output, some attachments and older messages can be missing. These formats can change with CLI updates.
 
 When Codex shares a daemon, Flagstop first looks for a unique workspace match. If multiple terminals or threads share the directory, it checks a bounded tail of each current process's Markdown stream in the read-only Codex log database. The last 80 characters of the latest assistant reply must match uniquely and the timestamps must agree within five seconds. Short, incomplete or duplicate replies and unavailable logs can leave a terminal unmatched. In that case messages and usage stay hidden and you can use terminal view. Shell choice doesn't matter. Remote processes, detached jobs and unsupported terminals outside tmux may be invisible or read-only.
 
-macOS Automation (for Terminal and iTerm2) and built-in local CLIs (for tmux, WezTerm and Kitty) open tabs or windows for new sessions, read matching panes and send input after rechecking the session, terminal, pane and foreground process. No accessibility or simulated global keystrokes are used. The server listens only on IPv4 loopback, checks browser origins and serves assets locally. Other local processes can access it. Use on a trusted Mac and avoid forwarding the port. No conversation history is written by Flagstop. It leaves your Mac only when you click **Review with Claude**. The usage tracker reads each recent log once per server run, then only new data, and keeps token counts in memory.
+macOS Automation (for Terminal and iTerm2), Win32 Console APIs (for Windows Terminal and Windows Console), and built-in local CLIs (for tmux, WezTerm and Kitty) open tabs or windows for new sessions, read matching panes and send input after rechecking the session, terminal, pane and foreground process. No accessibility or simulated global keystrokes are used. The server listens only on IPv4 loopback, checks browser origins and serves assets locally. Other local processes can access it. Use on a trusted machine and avoid forwarding the port. No conversation history is written by Flagstop. It leaves your machine only when you click **Review with Claude**. The usage tracker reads each recent log once per server run, then only new data, and keeps token counts in memory.
 
 Run `python3 -m unittest` for the smoke tests. With Node.js available, `node --test tests/*.mjs` checks the browser renderers.
 

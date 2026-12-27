@@ -15,7 +15,7 @@ def arguments(value):
 
 def filename(path):
     if isinstance(path, str):
-        name = path.rstrip("/").rsplit("/", 1)[-1]
+        name = re.split(r"[/\\]", path.rstrip("/\\"))[-1]
         if re.fullmatch(r"[\w.() -]{1,96}", name):
             return name
     return ""
@@ -24,23 +24,25 @@ def filename(path):
 def command_label(cmd):
     # Omit arbitrary arguments, environment assignments and shell scripts.
     if isinstance(cmd, list) and all(isinstance(x, str) for x in cmd[:3]):
-        if len(cmd) >= 3 and filename(cmd[0]) in ("zsh", "bash", "sh") and cmd[1] in ("-c", "-lc"):
+        first = filename(cmd[0]).lower().removesuffix(".exe")
+        if len(cmd) >= 3 and first in ("zsh", "bash", "sh", "pwsh", "powershell", "cmd") and cmd[1].lower() in ("-c", "-lc", "-command", "/c"):
             cmd = cmd[2]
         else:
             cmd = " ".join(cmd[:3])
     if not isinstance(cmd, str):
         return ""
     words = cmd[:256].split()
-    if not words or not re.fullmatch(r"[\w./-]+", words[0]):
+    if not words or not re.fullmatch(r"[\w.:/\\-]+", words[0]):
         return ""
     program = filename(words[0])
-    if program in ("git", "npm", "cargo", "go", "uv", "bun", "yarn", "pnpm"):
+    base = program.lower().removesuffix(".exe")
+    if base in ("git", "npm", "cargo", "go", "uv", "bun", "yarn", "pnpm"):
         if len(words) > 1 and re.fullmatch(r"[a-z][a-z-]{0,24}", words[1]):
-            return program + " " + words[1]
-    if program in ("python", "python3") and words[1:2] == ["-m"] and len(words) > 2:
-        return program + " -m " + filename(words[2])
-    if program in ("cat", "ls", "head", "tail") and len(words) == 2:
-        return (program + " " + filename(words[1].strip("'\""))).strip()
+            return base + " " + words[1]
+    if base in ("python", "python3") and words[1:2] == ["-m"] and len(words) > 2:
+        return base + " -m " + filename(words[2])
+    if base in ("cat", "ls", "head", "tail") and len(words) == 2:
+        return (base + " " + filename(words[1].strip("'\""))).strip()
     return program
 
 

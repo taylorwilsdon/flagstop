@@ -468,10 +468,10 @@ function renderThread(reset=false) {
   const terminal=mode==='terminal'
   const name=names[s.agent]
   const hostTerm=termName(s)
-  const unit=s.terminal==='Terminal'?'tab':'pane'
+  const unit=s.terminal==='Terminal'||s.terminal==='Windows Terminal'?'tab':s.terminal==='Console'?'window':'pane'
   setHTML($('#identity'),`${logo(s.agent)}<div class="info">
     <div class="title-line"><h2 title="${esc(s.title)}">${esc(s.title)}</h2><span class="badge ${s.status}"><i></i>${groups[s.status]}</span></div>
-    <div class="meta"><span>${name}</span>·<span title="${esc(s.cwd)}">${esc(s.cwd)}</span><span class="tty-dot">·</span><span class="tty">${esc(s.terminal?s.terminal+' · ':'')}${esc(s.tty.split('/').pop())}</span></div></div>`)
+    <div class="meta"><span>${name}</span>·<span title="${esc(s.cwd)}">${esc(s.cwd)}</span><span class="tty-dot">·</span><span class="tty">${esc(s.terminal?s.terminal+' · ':'')}${esc(s.tty.replace(/^\/dev\//,''))}</span></div></div>`)
   $$('[data-mode]').forEach(b=>{b.classList.toggle('active',mode===b.dataset.mode);b.setAttribute('aria-pressed',String(mode===b.dataset.mode))})
   const canSend=online&&s.pane&&s.status!=='shell'
   const lineMode=isLineMode(s)
@@ -579,7 +579,7 @@ async function act(action) {
 $('#composer').onsubmit=e=>{e.preventDefault();act('reply')}
 $('#focus').onclick=()=>act('focus')
 $('#kill').onclick=()=>{
-  const hostTerm=termName(detail), unit=detail.terminal==='Terminal'?'tab':'pane'
+  const hostTerm=termName(detail), unit=detail.terminal==='Terminal'||detail.terminal==='Windows Terminal'?'tab':detail.terminal==='Console'?'window':'pane'
   if(confirm(`End "${detail.title}" and close its ${hostTerm} ${unit}? Work in progress will be interrupted.`)) act('kill')
 }
 lineForm.onsubmit=async e=>{
@@ -737,6 +737,7 @@ const terminalKeys={
 keyboard.onkeydown=e=>{
   e.stopPropagation()
   if(e.isComposing||e.keyCode===229||e.metaKey) return
+  if(e.ctrlKey&&e.shiftKey&&(e.key==='V'||e.key==='v'||e.key==='C'||e.key==='c')) return
   if(e.repeat&&detail?.prompt) {e.preventDefault();return}
   let action=terminalKeys[e.key]
   if(e.ctrlKey && /^[a-z]$/i.test(e.key)) action='ctrl-'+e.key.toLowerCase()
@@ -876,15 +877,18 @@ async function openLauncher(directory='') {
   cwd.focus()
 }
 async function startSession(request,label) {
+  const seen=new Set(sessions.map(s=>s.id))
   const {tty,terminal}=await api('launch',request)
-  started={tty,terminal:terminal||'',deadline:Date.now()+30000}
+  started={tty:tty||'',terminal:terminal||'',seen,deadline:Date.now()+30000}
   toast(label)
   refresh()
 }
 // Discovery takes a moment. Select the new terminal's session once it appears.
 function selectStarted() {
   if(!started) return
-  const session=sessions.find(s=>s.tty===started.tty)
+  const session=started.tty
+    ? sessions.find(s=>s.tty===started.tty)
+    : sessions.find(s=>!started.seen.has(s.id))
   if(session) {
     started=null
     choose(session.id)
@@ -1051,7 +1055,7 @@ async function resumeSession(button) {
   try {
     const pref=localStorage.terminal
     const payload={resume:button.dataset.resume}
-    if(pref==='terminal'||pref==='iterm'||(pref&&sessions.some(s=>s.terminal?.toLowerCase()===pref))) payload.terminal=pref
+    if(['terminal','iterm','wt','console','desktop'].includes(pref)||(pref&&sessions.some(s=>s.terminal?.toLowerCase()===pref))) payload.terminal=pref
     await startSession(payload,'Resuming session…')
     setView('sessions')
   } catch(err) {toast(err.message)}

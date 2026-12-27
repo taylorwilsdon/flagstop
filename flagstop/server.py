@@ -56,6 +56,17 @@ def iterm(**request):
 
 def terminate(pid, grace=5):
     """Let an agent save its state and stop its children. Force it if it won't exit."""
+    if os.name == "nt":
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        with suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(["taskkill", "/PID", str(pid), "/T"], capture_output=True, timeout=3, creationflags=flags)
+        deadline = time.monotonic() + grace
+        while time.monotonic() < deadline and terminals.process_alive(pid):
+            time.sleep(0.1)
+        if terminals.process_alive(pid):
+            with suppress(OSError, subprocess.SubprocessError):
+                subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=3, creationflags=flags)
+        return
     with suppress(ProcessLookupError):
         os.kill(pid, signal.SIGTERM)
         deadline = time.monotonic() + grace
@@ -116,8 +127,11 @@ def decorate(session, terminal, themes=None):
             last = next((m for m in reversed(messages) if m["role"] != "tool"), None)
             if last and last["role"] == "assistant" and last["text"].rstrip("*_ ").endswith("?"):
                 session["status"] = "waiting"
-    session["project"] = os.path.basename(session["cwd"]) or session["cwd"]
-    session["cwd"] = session["cwd"].replace(str(Path.home()), "~", 1)
+    clean_cwd = session["cwd"].rstrip("/\\") or session["cwd"]
+    session["project"] = os.path.basename(clean_cwd) or clean_cwd
+    home = str(Path.home())
+    flags = re.I if os.name == "nt" else 0
+    session["cwd"] = re.sub(f"^{re.escape(home)}(?=[/\\\\]|$)", "~", session["cwd"], count=1, flags=flags)
     if session["status"] != "working":
         session["activity"] = ""
 
@@ -275,12 +289,27 @@ class Flagstop:
             self.refresh()
         if sid in self.live():
             raise ValueError("That session is already open.")
+        if os.name == "nt":
+            path, argv = launch.spec("claude", cwd, resume=sid)
+            return launch.command("claude", cwd, resume=sid), path, argv
         return launch.command("claude", cwd, resume=sid)
 
     def launch(self, data):
-        command = self.resume(data["resume"]) if data.get("resume") else launch.command(data.get("agent"), data.get("cwd"), data.get("model"), data.get("effort"))
+        extra = {}
+        if data.get("resume"):
+            resumed = self.resume(data["resume"])
+            if isinstance(resumed, tuple):
+                command, extra["cwd"], extra["argv"] = resumed
+            else:
+                command = resumed
+        elif os.name == "nt":
+            path, argv = launch.spec(data.get("agent"), data.get("cwd"), data.get("model"), data.get("effort"))
+            command = launch.command(data.get("agent"), data.get("cwd"), data.get("model"), data.get("effort"))
+            extra.update(cwd=path, argv=argv)
+        else:
+            command = launch.command(data.get("agent"), data.get("cwd"), data.get("model"), data.get("effort"))
         target = data.get("terminal")
-        kwargs = dict(action="launch", command=command)
+        kwargs = dict(action="launch", command=command, **extra)
         if target:
             if not isinstance(target, str) or target not in terminals.BACKENDS:
                 raise ValueError("That terminal is not available.")

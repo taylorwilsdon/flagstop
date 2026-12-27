@@ -5,8 +5,8 @@ from .tool_history import ToolHistory, arguments, target
 
 NAME = re.compile(r"[\w.-][\w.:-]{0,127}")
 PLUGIN_COMMAND = re.compile(r"<command-name>/([\w.-]+:[\w.:-]+)</command-name>")
-SKILL_PATH = re.compile(r"(?:^|/)skills/(?:\.system/)?([\w.-]+)/SKILL\.md$")
-PLUGIN_PATH = re.compile(r"/plugins/cache/[^/]+/([\w.-]+)/[^/]+/skills/")
+SKILL_PATH = re.compile(r"(?:^|[/\\])skills[/\\](?:\.system[/\\])?([\w.-]+)[/\\]SKILL\.md$")
+PLUGIN_PATH = re.compile(r"[/\\]plugins[/\\]cache[/\\][^/\\]+[/\\]([\w.-]+)[/\\][^/\\]+[/\\]skills[/\\]")
 CODEX_CALLS = {"web_search_call": "web_search", "local_shell_call": "shell",
                "image_generation_call": "image_generation", "tool_search_call": "tool_search"}
 CODEX_ITEMS = {"CommandExecution": "exec_command", "FileChange": "apply_patch",
@@ -109,7 +109,7 @@ class ToolUse:
             # Only recognize direct reads, not a path mentioned in code or prose.
             cmd = args.get("cmd") or args.get("command")
             if isinstance(cmd, str):
-                match = re.fullmatch(r"""\s*cat\s+['"]?([^\s'";|&<>]+/SKILL\.md)['"]?\s*""", cmd)
+                match = re.fullmatch(r"""\s*cat\s+['"]?([^\s'";|&<>]+[/\\]SKILL\.md)['"]?\s*""", cmd)
                 if match:
                     skill = self.skill(None, match[1])
         elif name in ("read_mcp_resource", "list_mcp_resources", "list_mcp_resource_templates"):
