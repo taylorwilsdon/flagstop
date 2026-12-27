@@ -56,6 +56,9 @@ const search=$('#query'), reply=$('#reply'), scrollBox=$('#scroll')
 const keyboard=$('#terminal-input'), terminalHint=$('#terminal-hint')
 const terminalHintText=$('#terminal-hint .hint-text'), terminalMeta=$('#terminal-hint .term-meta')
 const terminalEcho=$('#terminal-echo'), terminalEchoText=$('#terminal-echo .echo-text')
+const lineForm=$('#terminal-line-form'), lineInput=$('#terminal-line'), lineSend=$('#terminal-line-send')
+const termName=s=>s?.terminal||'terminal'
+const isLineMode=s=>s?.inputMode==='line'
 const theme = dark => {
   document.documentElement.classList.toggle('dark',dark)
   $('#theme').innerHTML=icon(dark?'sun':'moon')
@@ -132,7 +135,7 @@ function renderUsage(s,reset) {
 function renderRail() {
   const q=search.value.trim().toLowerCase()
   const results=sessions.filter(s=>(!provider||s.agent===provider) &&
-    [s.title,s.cwd,s.agent,names[s.agent],s.tty,s.model,modelName(s.model),s.usage?.plan,s.sid,groups[s.status],
+    [s.title,s.cwd,s.agent,names[s.agent],s.tty,s.terminal,s.model,modelName(s.model),s.usage?.plan,s.sid,groups[s.status],
       s.git?.repo,s.git?.branch,...(s.git?.pulls||[]).map(p=>'#'+p.number+' '+p.title),
       ...Object.values(s.toolUse||{}).flat()].join(' ').toLowerCase().includes(q))
   $('#count').textContent=results.length
@@ -148,7 +151,7 @@ function renderRail() {
     let out=`<button class="group ${key} ${hide?'closed':''}" data-group="${key}" aria-expanded="${!hide}"><i></i>${label}<span class="num">${items.length}</span>${icon('chevron',15)}</button>`
     if (!hide) for(const s of items) {
       visible.push(s.id)
-      out+=`<button class="item ${s.id===selected?'selected':''}" aria-current="${s.id===selected}" data-id="${esc(s.id)}" title="${esc(s.title)} · ${names[s.agent]} · ${esc(s.tty)}">
+      out+=`<button class="item ${s.id===selected?'selected':''}" aria-current="${s.id===selected}" data-id="${esc(s.id)}" title="${esc(s.title)} · ${names[s.agent]}${s.terminal?' · '+esc(s.terminal):''} · ${esc(s.tty)}">
        ${logo(s.agent)}<span class="info"><strong>${esc(s.title)}</strong><small>${icon('folder',13)}<span>${esc(s.project)}</span>
        ${s.usage?.total!=null?`<span class="tokens" title="${esc(s.usage.plan||names[s.agent])} · ${tokenLabel(s.usage)}">${tokenLabel(s.usage)}</span>`:''}</small>${railGit(s.git)}</span>
        <span class="item-end"><time>${ago(s.updated)}</time>${toolIndicator(s)}</span></button>`
@@ -464,17 +467,24 @@ function renderThread(reset=false) {
   $('#empty').hidden=true
   const terminal=mode==='terminal'
   const name=names[s.agent]
+  const hostTerm=termName(s)
+  const unit=s.terminal==='Terminal'?'tab':'pane'
   setHTML($('#identity'),`${logo(s.agent)}<div class="info">
     <div class="title-line"><h2 title="${esc(s.title)}">${esc(s.title)}</h2><span class="badge ${s.status}"><i></i>${groups[s.status]}</span></div>
-    <div class="meta"><span>${name}</span>·<span title="${esc(s.cwd)}">${esc(s.cwd)}</span><span class="tty-dot">·</span><span class="tty">${esc(s.tty.split('/').pop())}</span></div></div>`)
+    <div class="meta"><span>${name}</span>·<span title="${esc(s.cwd)}">${esc(s.cwd)}</span><span class="tty-dot">·</span><span class="tty">${esc(s.terminal?s.terminal+' · ':'')}${esc(s.tty.split('/').pop())}</span></div></div>`)
   $$('[data-mode]').forEach(b=>{b.classList.toggle('active',mode===b.dataset.mode);b.setAttribute('aria-pressed',String(mode===b.dataset.mode))})
   const canSend=online&&s.pane&&s.status!=='shell'
+  const lineMode=isLineMode(s)
+  $('#focus').title='Show in '+hostTerm
+  $('#focus').setAttribute('aria-label','Show in '+hostTerm)
+  $('#kill').title=`End session and close its ${hostTerm} ${unit}`
+  $('#kill').setAttribute('aria-label',`End session and close its ${hostTerm} ${unit}`)
   $('#focus').disabled=$('#kill').disabled=!online||!s.pane||sending
   setHTML($('#context'),s.prompt&&!terminal ? 'Review the current prompt before replying.<button>View prompt →</button>' : '')
   scrollBox.classList.toggle('terminal',terminal)
   if (terminal) {
     renderTerminalChrome(s)
-    const pending=!reset&&!s.prompt?pendingOps():[]
+    const pending=!reset&&!s.prompt&&!lineMode?pendingOps():[]
     const prediction=pending.length?predictTerminal(s.screen,pending,cursorHint):null
     renderTerminal($('#content'),s.screen,reset,prediction)
     const echoText=prediction?.fallbackText||''
@@ -484,16 +494,28 @@ function renderThread(reset=false) {
     terminalEcho.hidden=true
     renderMessages(s,reset)
   }
-  if(reset||!terminal||!canSend) {cursorHint=null;keyboard.blur()}
-  terminalHint.hidden=keyboard.hidden=!terminal||!canSend
+  if(reset||!terminal||!canSend||lineMode) {cursorHint=null;keyboard.blur()}
+  if(reset||!terminal||!canSend||!lineMode) lineInput.blur()
+  keyboard.hidden=!terminal||!canSend||lineMode
+  lineForm.hidden=!terminal||!canSend||!lineMode
+  lineSend.disabled=sending||!online
+  if(lineMode) {
+    lineInput.placeholder=s.prompt
+      ?'Type response and press Enter, or press Enter alone to confirm…'
+      :'Type a line and press Enter…'
+    terminalHintText.textContent=`${hostTerm} sends complete lines on Enter · Use Show in ${hostTerm} for arrows, Esc or Ctrl`
+  } else if(document.activeElement!==keyboard) {
+    terminalHintText.textContent='Click the terminal or press R to type'
+  }
+  terminalHint.hidden=!terminal||!canSend
   $('#composer').hidden=terminal||!canSend||s.prompt
   $('#notice').hidden=!!canSend
   $('#notice').textContent=!online?'Disconnected. Reconnecting…':s.status==='shell'?
-    'Claude is in shell mode. Return to chat in iTerm2 to reply.':
-    (serverError||'No matching iTerm2 pane.')+' Read-only view.'
+    `Claude is in shell mode. Return to chat in ${hostTerm} to reply.`:
+    (serverError||'No matching terminal pane.')+' Read-only view.'
   reply.placeholder='Reply to '+name+'…'
   setHTML($('#target'),logo(s.agent,false)+'<span class="target-model">'+esc(modelName(s.model)||name)+modelBadge(s.model)+'</span>')
-  if (reset) reply.value=drafts.get(s.id)||''
+  if (reset) {reply.value=drafts.get(s.id)||'';lineInput.value=''}
   setSend()
   if (follow) bottom(false)
   else syncLatest()
@@ -551,13 +573,50 @@ async function act(action) {
       toast('Sent to '+names[s.agent])
     }
     if(action==='kill') toast('Session ended')
-  } catch(err) {toast(err.message+' Check iTerm2 before retrying.')}
+  } catch(err) {toast(err.message+` Check ${termName(s)} before retrying.`)}
   finally {sending=false;setSend();refresh()}
 }
 $('#composer').onsubmit=e=>{e.preventDefault();act('reply')}
 $('#focus').onclick=()=>act('focus')
 $('#kill').onclick=()=>{
-  if(confirm(`End "${detail.title}" and close its iTerm2 pane? Work in progress will be interrupted.`)) act('kill')
+  const hostTerm=termName(detail), unit=detail.terminal==='Terminal'?'tab':'pane'
+  if(confirm(`End "${detail.title}" and close its ${hostTerm} ${unit}? Work in progress will be interrupted.`)) act('kill')
+}
+lineForm.onsubmit=async e=>{
+  e.preventDefault()
+  const s=detail
+  if(!s||sending||!online||!s.pane) return
+  const text=lineInput.value.replaceAll('\t','    ')
+  sending=true
+  lineSend.disabled=true
+  setSend()
+  clearTimeout(pollTimer)
+  stopTerminalPoll()
+  generation++
+  try {
+    const next=await api('action',{action:'line',id:s.id,tty:s.tty,pane:s.pane,revision:s.revision,text})
+    if(detail===s) {
+      lineInput.value=''
+      if('screen' in next) {
+        Object.assign(s,{screen:next.screen,revision:next.revision,prompt:next.prompt})
+        if(next.cols) s.cols=next.cols
+        if(next.rows) s.rows=next.rows
+        terminalSeq++
+        renderTerminalScreen(s,false)
+      }
+    }
+  } catch(err) {
+    toast(err.message+` Check ${termName(s)} before retrying.`)
+  } finally {
+    sending=false
+    lineSend.disabled=!online
+    setSend()
+    if(detail&&mode==='terminal') {
+      terminalUnchanged=0
+      scheduleTerminalPoll(120)
+      pollTimer=setTimeout(refresh,1500)
+    } else refresh()
+  }
 }
 
 // Replace the queue on blur so an in-flight send can't resume in a new pane.
@@ -568,26 +627,30 @@ const immediateKey=action=>
   ||action==='up'||action==='down'||action.startsWith('ctrl-')||Boolean(detail?.prompt)
 
 scrollBox.onclick=()=>{
-  if(!keyboard.hidden && window.getSelection().isCollapsed) keyboard.focus({preventScroll:true})
+  if(window.getSelection().isCollapsed) {
+    if(!keyboard.hidden) keyboard.focus({preventScroll:true})
+    else if(!lineForm.hidden) lineInput.focus({preventScroll:true})
+  }
 }
 terminalHint.onclick=()=>{
   if(!keyboard.hidden) keyboard.focus({preventScroll:true})
+  else if(!lineForm.hidden) lineInput.focus({preventScroll:true})
 }
 keyboard.onfocus=()=>{
   if(sending) {keyboard.blur();return}
-  terminalHintText.textContent='Typing in iTerm2 · Shift + Esc to leave'
+  terminalHintText.textContent=`Typing in ${termName(detail)} · Shift + Esc to leave`
 }
 keyboard.onblur=()=>{
   clearTimeout(flushTimer)
   flushTimer=null
-  if(keys.length) toast('Pending keys discarded. Check iTerm2 before continuing.')
+  if(keys.length) toast(`Pending keys discarded. Check ${termName(detail)} before continuing.`)
   const hadPending=keys.length||inFlight.length
   keys=[]
   inFlight=[]
   cursorHint=null
   keyboard.value=''
   terminalEcho.hidden=true
-  terminalHintText.textContent='Click the terminal or press R to type'
+  if(!isLineMode(detail)) terminalHintText.textContent='Click the terminal or press R to type'
   if(hadPending&&detail&&mode==='terminal') renderTerminalScreen(detail,false)
 }
 window.addEventListener('blur',()=>keyboard.blur())
@@ -650,7 +713,7 @@ async function sendKeys() {
       if(detail&&mode==='terminal') renderTerminalScreen(detail,false)
       keyboard.blur()
     }
-    toast(err.message+' Syncing with iTerm2…')
+    toast(err.message+` Syncing with ${termName(detail)}…`)
   } finally {
     inFlight=[]
     sending=false
@@ -769,7 +832,8 @@ async function refresh(refreshGit=false) {
   }
 }
 const launcher=$('#launcher'), form=$('#launcher form'), start=$('#start'), launchError=$('#launch-error')
-const {cwd,model,effort}=form.elements
+const {cwd,model,effort,terminal:terminalSelect}=form.elements
+const terminalChoice=$('#terminal-choice')
 const option=(value,label)=>`<option value="${esc(value)}">${esc(label)}</option>`
 const agent=()=>form.elements.agent.value
 function showEfforts() {
@@ -798,6 +862,12 @@ async function openLauncher(directory='') {
   const last=localStorage.agent in names?localStorage.agent:'claude'
   $('#harness').innerHTML=Object.entries(names).map(([key,name])=>
     `<label><input type="radio" name="agent" value="${key}" ${key===last?'checked':''}>${logo(key,false)}${name}</label>`).join('')
+  const terms=launchable.terminals||[]
+  const savedTerm=localStorage.terminal
+  const chosenTerm=terms.some(t=>t.id===savedTerm)?savedTerm:(terms[0]?.id||'')
+  terminalSelect.innerHTML=terms.map(t=>option(t.id,t.label+(t.running?' (running)':''))).join('')
+  terminalSelect.value=chosenTerm
+  terminalChoice.hidden=terms.length<=1
   $('#recent').innerHTML=launchable.directories.map(path=>
     `<button type="button" title="${esc(path)}">${icon('folder',13)}<span>${esc(path)}</span></button>`).join('')
   cwd.value=directory||launchable.directories[0]||''
@@ -806,8 +876,8 @@ async function openLauncher(directory='') {
   cwd.focus()
 }
 async function startSession(request,label) {
-  const {tty}=await api('launch',request)
-  started={tty,deadline:Date.now()+30000}
+  const {tty,terminal}=await api('launch',request)
+  started={tty,terminal:terminal||'',deadline:Date.now()+30000}
   toast(label)
   refresh()
 }
@@ -819,14 +889,16 @@ function selectStarted() {
     started=null
     choose(session.id)
   } else if(Date.now()>started.deadline) {
+    const label=started.terminal||'your terminal'
     started=null
-    toast('The new session has not appeared. Check iTerm2.')
+    toast(`The new session has not appeared. Check ${label}.`)
   }
 }
 $('#new').onclick=()=>openLauncher()
 $('#launcher button').onclick=()=>launcher.close()
 $('#harness').onchange=showModels
 model.onchange=showEfforts
+terminalSelect.onchange=()=>{localStorage.terminal=terminalSelect.value}
 $('#recent').onclick=e=>{
   const button=e.target.closest('button')
   if(button) cwd.value=button.title
@@ -837,7 +909,12 @@ form.onsubmit=async e=>{
   start.disabled=true
   launchError.hidden=true
   try {
-    await startSession({agent:agent(),cwd:cwd.value.trim(),model:model.value,effort:effort.value},'Starting '+names[agent()]+'…')
+    const payload={agent:agent(),cwd:cwd.value.trim(),model:model.value,effort:effort.value}
+    if(terminalSelect.value) {
+      payload.terminal=terminalSelect.value
+      localStorage.terminal=terminalSelect.value
+    }
+    await startSession(payload,'Starting '+names[agent()]+'…')
     launcher.close()
     setView('sessions')
   } catch(err) {
@@ -972,7 +1049,10 @@ async function reviewConversations() {
 async function resumeSession(button) {
   button.disabled=true
   try {
-    await startSession({resume:button.dataset.resume},'Resuming session…')
+    const pref=localStorage.terminal
+    const payload={resume:button.dataset.resume}
+    if(pref==='terminal'||pref==='iterm'||(pref&&sessions.some(s=>s.terminal?.toLowerCase()===pref))) payload.terminal=pref
+    await startSession(payload,'Resuming session…')
     setView('sessions')
   } catch(err) {toast(err.message)}
   finally {button.disabled=false}
@@ -1075,13 +1155,13 @@ document.addEventListener('keydown',e=>{
     if(tracker.open)tracker.open=false
     else if(view!=='sessions')setView('sessions')
     else if(!$('#providers').hidden)showFilters(false)
-    else if(e.target===search||e.target===reply)e.target.blur()
+    else if(e.target===search||e.target===reply||e.target===lineInput)e.target.blur()
     else if(agents.open) agents.open=false
     else if(!treeList.hidden&&detail?.git)toggleTrees(false)
     else $('#back').click()
     return
   }
-  if(e.target===search||e.target===reply)return
+  if(e.target===search||e.target===reply||e.target===lineInput)return
   if(e.key==='/'){setView('sessions');$('#back').click();search.focus();e.preventDefault()}
   if(e.key==='?')$('#help').click()
   if(e.key==='s'){e.preventDefault();setView(view==='stats'?'sessions':'stats');return}
@@ -1091,6 +1171,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='r'&&detail){
     e.preventDefault()
     if(!keyboard.hidden) keyboard.focus({preventScroll:true})
+    else if(!lineForm.hidden) lineInput.focus({preventScroll:true})
     else if(!$('#composer').hidden) reply.focus()
   }
   if(e.key==='t'&&detail)setMode(mode==='terminal'?'chat':'terminal')

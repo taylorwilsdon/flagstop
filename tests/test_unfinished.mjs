@@ -17,7 +17,7 @@ test('items escape every label and offer a new session when none match',()=>{
 test('closed sessions resume, open ones are selected and missing directories are disabled',()=>{
   const s={sid:'one',title:'<script>',at:1,live:false,resumable:true}
   const html=page([{...item,live:true,sessions:[s,{...s,sid:'two',live:true},{...s,sid:'three',resumable:false}]}])
-  assert.match(html,/data-resume="one" title="Resume in iTerm2" >/)
+  assert.match(html,/data-resume="one" title="Resume in terminal" >/)
   assert.match(html,/data-open="two"/)
   assert.match(html,/data-resume="three"[^>]*disabled/)
   assert.doesNotMatch(html,/<script>|data-start/)

@@ -39,6 +39,14 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(result["tty"], "/dev/ttys009")
         bridge.assert_called_once_with(action="launch", command="cd -- /tmp && claude")
 
+    @patch("flagstop.server.iterm", return_value={"tty": "/dev/ttys010", "terminal": "Terminal"})
+    def test_launch_validates_terminal_choice(self, bridge, _):
+        result = Flagstop().launch(dict(agent="claude", cwd="/tmp", terminal="terminal"))
+        self.assertEqual(result["terminal"], "Terminal")
+        bridge.assert_called_once_with(action="launch", command="cd -- /tmp && claude", terminal="terminal")
+        with self.assertRaises(ValueError):
+            Flagstop().launch(dict(agent="claude", cwd="/tmp", terminal="bogus"))
+
 
 class DirectoryTest(unittest.TestCase):
     def test_ranked_by_days_then_recency(self):

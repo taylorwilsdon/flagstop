@@ -338,3 +338,137 @@ test('iterm.js visibleScreen strips scrollback, re-wraps soft-wrapped lines, and
   const stale = liveCtx.perform({}, {}, {}, fakePane, {action: 'type', pid: 123, screen: fullSnap.screen, text: 'x'})
   assert.equal(stale.error, 'The prompt changed. Review it before sending input.')
 })
+
+test('iterm.js supports native Terminal.app snapshot, theme, reply, line input, launch and safe close', () => {
+  let screenText = 'Do you want to proceed?\n[y/n] '
+  const scripts = []
+  let closed = false
+  let activated = false
+  let selected = false
+  const tab = {
+    tty: () => '/dev/ttys004',
+    contents: () => screenText,
+    numberOfColumns: () => 100,
+    numberOfRows: () => 30,
+    busy: () => true,
+    selected: false,
+    currentSettings: () => ({
+      backgroundColor: () => [65535, 65535, 65535, 65535],
+      normalTextColor: () => [0, 0, 0, 65535],
+      boldTextColor: () => [16384, 16384, 16384, 65535],
+      cursorColor: () => [32768, 32768, 32768, 65535],
+    }),
+  }
+  const win = {
+    id: () => 42,
+    tabs: () => [tab],
+    miniaturized: () => true,
+    frontmost: false,
+    index: 2,
+    close: () => { closed = true },
+  }
+  const app = {
+    activate: () => { activated = true },
+    windows: () => [win],
+    doScript: (cmd, opts) => {
+      scripts.push({cmd, target: opts?.in || null})
+      screenText += cmd + '\n'
+      return {tty: () => '/dev/ttys010'}
+    },
+    doScriptInNewTab: (cmd, opts) => {
+      scripts.push({cmd, nextTo: opts?.nextTo || null})
+      return {tty: () => '/dev/ttys011'}
+    },
+  }
+
+  const ctx = loadItermBridge({
+    Application: Object.assign(() => app, {
+      currentApplication: () => ({
+        includeStandardAdditions: false,
+        doShellScript: () => 'S+',
+      }),
+    }),
+  })
+
+  const snap = ctx.terminalSnapshot(tab, 'terminal:42:/dev/ttys004', true, false)
+  assert.equal(snap.terminal, 'Terminal')
+  assert.equal(snap.inputMode, 'line')
+  assert.equal(snap.cols, 100)
+  assert.equal(snap.rows, 30)
+  assert.equal(snap.processing, true)
+  assert.deepEqual({...snap.theme}, {bg: '#ffffff', fg: '#000000', bold: '#404040', cursor: '#808080'})
+
+  // Focus unminimizes and selects the tab.
+  assert.deepEqual({...ctx.performTerminal(app, win, tab, {action: 'focus'})}, {ok: true})
+  assert.equal(activated, true)
+  assert.equal(win.miniaturized, false)
+  assert.equal(tab.selected, true)
+
+  // Raw non-Return keystrokes are rejected so Terminal.app never silently appends Enter to arrows/Esc.
+  const rejected = ctx.performTerminal(app, win, tab, {
+    action: 'type', pid: 55, screen: snap.screen, text: '\x1b[B',
+  })
+  assert.match(rejected.error, /full-line input/i)
+  assert.equal(scripts.length, 0)
+
+  // Explicit line input sends via doScript and returns updated visible screen.
+  const lineRes = ctx.performTerminal(app, win, tab, {
+    action: 'line', pid: 55, screen: snap.screen, text: 'y',
+  })
+  assert.equal(lineRes.ok, true)
+  assert.equal(scripts[0].cmd, 'y')
+  assert.equal(scripts[0].target, tab)
+
+  // Multi-line reply wraps in bracketed paste; single-line reply stays plain text.
+  const rev2 = ctx.readTerminalVisible(tab).screen
+  assert.deepEqual({...ctx.performTerminal(app, win, tab, {
+    action: 'reply', pid: 55, screen: rev2, text: 'hello world',
+  })}, {ok: true})
+  assert.equal(scripts[1].cmd, 'hello world')
+
+  const rev3 = ctx.readTerminalVisible(tab).screen
+  assert.deepEqual({...ctx.performTerminal(app, win, tab, {
+    action: 'reply', pid: 55, screen: rev3, text: 'line 1\nline 2',
+  })}, {ok: true})
+  assert.equal(scripts[2].cmd, '\x1b[200~line 1\nline 2\x1b[201~')
+
+  // Launch uses doScriptInNewTab when already running, and doScript when cold-started.
+  assert.deepEqual({...ctx.launchTerminal(app, 'cd -- /tmp && claude', true)}, {tty: '/dev/ttys011', terminal: 'Terminal'})
+  assert.deepEqual({...ctx.launchTerminal(app, 'cd -- /tmp && claude', false)}, {tty: '/dev/ttys010', terminal: 'Terminal'})
+
+  // Close leaves multi-tab windows open and closes single-tab windows cleanly.
+  const multiWin = {...win, tabs: () => [tab, tab]}
+  ctx.performTerminal(app, multiWin, tab, {action: 'close'})
+  assert.equal(closed, false)
+  ctx.performTerminal(app, win, tab, {action: 'close'})
+  assert.equal(closed, true)
+
+  // scan skips non-running apps completely (never prompts Automation for closed iTerm2).
+  const touched = []
+  const scanCtx = loadItermBridge({
+    $: {
+      NSFileHandle: {fileHandleWithStandardInput: {readDataToEndOfFile: 'raw'}},
+      NSString: {
+        alloc: {
+          initWithDataEncoding: () => ({
+            js: JSON.stringify({action: 'scan', ttys: ['/dev/ttys004']}),
+          }),
+        },
+      },
+      NSUTF8StringEncoding: 4,
+      NSRunningApplication: {
+        runningApplicationsWithBundleIdentifier: id => ({count: id === 'com.apple.Terminal' ? '1' : '0'}),
+      },
+    },
+    Application: Object.assign(id => {
+      touched.push(id)
+      return app
+    }, {
+      currentApplication: () => ({includeStandardAdditions: false, doShellScript: () => 'S+'}),
+    }),
+  })
+  const scanned = JSON.parse(scanCtx.run())
+  assert.deepEqual(touched, ['com.apple.Terminal'])
+  assert.equal(scanned.terminals['/dev/ttys004'].terminal, 'Terminal')
+  assert.equal(scanned.terminals['/dev/ttys004'].pane, 'terminal:42:/dev/ttys004')
+})

@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import git_info, launch, subagents
+from . import git_info, launch, subagents, terminals
 from .history import History
 from .limits import Limits
 from .sessions import discover
@@ -51,14 +51,7 @@ KEYS = {
 
 
 def iterm(**request):
-    try:
-        output = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", str(ROOT / "iterm.js")],
-                                input=json.dumps(request), capture_output=True, text=True, timeout=8)
-        if output.returncode == 0:
-            return json.loads(output.stdout)
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        pass
-    return {"error": "Cannot reach iTerm2. Check macOS Privacy & Security → Automation."}
+    return terminals.dispatch(**request)
 
 
 def terminate(pid, grace=5):
@@ -94,6 +87,10 @@ def apply_terminal_meta(target, terminal, themes=None):
             target[key] = value
     if "processing" in terminal:
         target["processing"] = bool(terminal["processing"])
+    if isinstance(terminal.get("terminal"), str) and terminal["terminal"]:
+        target["terminal"] = terminal["terminal"]
+    if terminal.get("inputMode") in ("raw", "line"):
+        target["inputMode"] = terminal["inputMode"]
     pane = target.get("pane") or terminal.get("pane")
     if pane and themes is not None:
         theme = clean_theme(terminal.get("theme"))
@@ -107,6 +104,8 @@ def decorate(session, terminal, themes=None):
     session["pane"] = terminal.get("pane")
     screen = update_screen(session, terminal.get("screen") or "")
     apply_terminal_meta(session, terminal, themes)
+    if session["pane"] and "inputMode" not in session:
+        session["inputMode"] = "raw"
     messages = session["messages"]
     if session["status"] != "shell":
         if session["prompt"]:
@@ -280,7 +279,13 @@ class Flagstop:
 
     def launch(self, data):
         command = self.resume(data["resume"]) if data.get("resume") else launch.command(data.get("agent"), data.get("cwd"), data.get("model"), data.get("effort"))
-        result = iterm(action="launch", command=command)
+        target = data.get("terminal")
+        kwargs = dict(action="launch", command=command)
+        if target:
+            if not isinstance(target, str) or target not in terminals.BACKENDS:
+                raise ValueError("That terminal is not available.")
+            kwargs["terminal"] = target
+        result = iterm(**kwargs)
         self.expiry = 0
         return result
 
@@ -291,7 +296,7 @@ class Flagstop:
         self.expiry = 0
         s = next((s for s in self.sessions if s["id"] == data.get("id")), None)
         if not s or not s["pane"] or s["pane"] != data.get("pane") or s["tty"] != data.get("tty"):
-            raise ValueError("Session changed or iTerm2 is unavailable. Nothing sent.")
+            raise ValueError("Session changed or terminal is unavailable. Nothing sent.")
         return s
 
     def kill(self, data):
@@ -318,6 +323,10 @@ class Flagstop:
             if (not isinstance(text, str) or not text or len(text) > 12000
                     or re.search(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff]", text)
                     or (action == "type" and "\n" in text) or (action == "reply" and not text.strip())):
+                raise ValueError("Use plain text up to 12,000 characters.")
+        elif action == "line":
+            if (not isinstance(text, str) or len(text) > 12000
+                    or re.search(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]", text)):
                 raise ValueError("Use plain text up to 12,000 characters.")
         elif action == "keys":
             raw_steps = data.get("steps")
@@ -355,6 +364,10 @@ class Flagstop:
                     raise ValueError("Review the terminal prompt before replying.")
                 if action != "reply" and data.get("revision") != s["revision"]:
                     raise ValueError("The terminal changed. Check the current prompt.")
+                if (s.get("inputMode") == "line"
+                        and action in ("type", "paste", "keys")
+                        and not (action == "type" and text == "\r")):
+                    raise ValueError("This terminal only supports full-line input from Flagstop.")
             kwargs = dict(action=action, pid=s["pid"], pane=s["pane"], tty=s["tty"],
                           text=text, screen=s["screen"])
             if steps is not None:

@@ -50,8 +50,8 @@
           <button data-mode="chat" data-icon="chat" title="Conversation"></button>
           <button data-mode="terminal" data-icon="terminal" title="Live terminal"></button>
         </div>
-        <button id="focus" data-icon="external" title="Show in iTerm2"></button>
-        <button id="kill" data-icon="power" title="End session and close its iTerm2 pane"></button>
+        <button id="focus" data-icon="external" title="Show in terminal"></button>
+        <button id="kill" data-icon="power" title="End session and close its terminal"></button>
       </div>
       <section id="git" aria-label="Git" hidden>
         <div class="git-line">
@@ -77,6 +77,11 @@
       <div class="bottom">
         <button id="latest" data-icon="down" title="Scroll to latest" hidden></button>
         <div id="terminal-echo" hidden><span class="echo-label">›</span><span class="echo-text"></span><span class="term-caret"></span></div>
+        <form id="terminal-line-form" hidden>
+          <span class="echo-label" aria-hidden="true">›</span>
+          <input id="terminal-line" type="text" maxlength="12000" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Send line to terminal" placeholder="Type a line and press Enter…">
+          <button type="submit" id="terminal-line-send" title="Send line (Enter)" data-icon="send"></button>
+        </form>
         <div id="terminal-hint" hidden><i></i><span class="hint-text">Click the terminal or press R to type</span><span class="term-meta"></span></div>
         <form id="composer">
           <textarea rows="1" id="reply" maxlength="12000" aria-label="Reply"></textarea>
@@ -111,6 +116,7 @@
       <label>Model<select name="model"></select></label>
       <label>Effort<select name="effort"></select></label>
     </div>
+    <label id="terminal-choice" hidden>Terminal<select name="terminal"></select></label>
     <p id="launch-error" role="alert" hidden></p>
     <button id="start">Start session</button>
   </form>

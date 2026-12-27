@@ -15,7 +15,7 @@ export function splitDismissed(items,dismissed) {
 function sessionButton(s,ago) {
   const label=`<span>${esc(s.title)}</span><time>${ago(s.at)}</time>`
   if(s.live) return `<button data-open="${esc(s.sid)}" title="Go to open session">${icon('chat',13)}${label}</button>`
-  return `<button data-resume="${esc(s.sid)}" title="${s.resumable?'Resume in iTerm2':'Its directory no longer exists'}" ${
+  return `<button data-resume="${esc(s.sid)}" title="${s.resumable?'Resume in terminal':'Its directory no longer exists'}" ${
     s.resumable?'':'disabled'}>${icon('terminal',13)}${label}</button>`
 }
 

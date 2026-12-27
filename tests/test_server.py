@@ -226,6 +226,53 @@ n/dev/ttys002""".splitlines())
                 app.act(dict(s, action="keys", steps=bad))
         discover.assert_not_called()
 
+    @patch("flagstop.server.iterm")
+    @patch("flagstop.server.discover")
+    def test_line_mode_terminal_guards(self, discover, bridge):
+        session = dict(id="claude-4", tty="/dev/ttys004", pid=4, messages=[], updated=0,
+                       cwd="/tmp", status="idle")
+        discover.side_effect = lambda: [session.copy()]
+        pane = dict(screen="Do you want to proceed?\n[y/n] ", pane="terminal:1:/dev/ttys004",
+                    terminal="Terminal", inputMode="line")
+        sent = []
+
+        def send(**request):
+            if request["action"] == "scan":
+                return {"terminals": {session["tty"]: dict(pane)}}
+            sent.append(request)
+            pane["screen"] += (request.get("text") or "") + "\n"
+            return {"ok": True, "screen": pane["screen"], "cols": 80, "rows": 24}
+
+        bridge.side_effect = send
+        app = Flagstop()
+        s = app.view("")["detail"]
+        self.assertEqual(s["terminal"], "Terminal")
+        self.assertEqual(s["inputMode"], "line")
+
+        # Raw non-Return keystrokes, paste and batches are rejected on line-mode terminals.
+        for bad in (dict(action="type", text="y"), dict(action="down"), dict(action="paste", text="hi"),
+                    dict(action="keys", steps=[{"action": "type", "text": "y"}])):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                app.act(dict(s, **bad))
+        self.assertEqual(sent, [])
+
+        # Explicit line submission (including empty Return) and enter are allowed with a fresh revision.
+        res = app.act(dict(s, action="line", text="y"))
+        self.assertEqual(sent[-1]["action"], "line")
+        self.assertEqual(sent[-1]["text"], "y")
+        res = app.act(dict(s, action="line", text="", revision=res["revision"]))
+        self.assertEqual(sent[-1]["text"], "")
+        app.act(dict(s, action="enter", revision=res["revision"]))
+        self.assertEqual(sent[-1]["action"], "type")
+        self.assertEqual(sent[-1]["text"], "\r")
+
+        # Unsafe control characters in line input are rejected before discovery.
+        discover.reset_mock()
+        for bad_text in ("a\nb", "\x03", "\x1b[A", "a" * 12001):
+            with self.assertRaises(ValueError):
+                app.act(dict(s, action="line", text=bad_text))
+        discover.assert_not_called()
+
     @patch("flagstop.server.terminate")
     @patch("flagstop.server.iterm")
     @patch("flagstop.server.discover")

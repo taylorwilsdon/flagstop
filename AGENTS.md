@@ -19,7 +19,8 @@ The app is the `flagstop/` package and tests live in `tests/`. Paths below are r
 - **`limits.py`** reads plan quota through each provider's CLI. Only use commands that spend no model tokens, and never read credentials directly.
 - **`unfinished.py`** finds work that closed Claude sessions left behind. Prove it with Git and GitHub where possible. Hiding real work is worse than showing extra. Only call a model when the user clicks, with tools disabled and conversation text on stdin.
 - **`server.py`** combines session metadata with visible terminal prompts, serves the UI and validates actions. Keep `ORDER` in sync with `groups` in `web/app.js`. Register new static assets in `FILES`.
-- **`iterm.js`** runs under macOS JavaScript for Automation via `osascript`. Pass data as JSON on stdin. Keep user text out of script source and shell commands, apart from the quoted directory in `launch.py`.
+- **`terminals.py`** routes terminal discovery, screen reads, input, focus, close and launch across macOS Terminal, iTerm2, tmux, WezTerm and Kitty using only built-in macOS tools and each terminal's own CLI. Validate pane IDs and never trust client-supplied socket paths.
+- **`iterm.js`** runs under macOS JavaScript for Automation via `osascript` for both iTerm2 and macOS Terminal.app. Check running apps via `NSRunningApplication` before sending Apple Events so closed apps are never prompted. Pass data as JSON on stdin. Keep user text out of script source and shell commands, apart from the quoted directory in `launch.py`.
 - **`web/`** contains the browser UI. Preserve keyboard navigation, per-session drafts, scroll position and the user's selection across refreshes. Check narrow windows and both themes. Escape transcript and terminal content before rendering HTML.
 - **`Flagstop.command`** and **`login.sh`** handle startup. Both check the default port and the HTML title. Update them together if either changes.
 

@@ -12,7 +12,7 @@ from collections import defaultdict
 from contextlib import suppress
 from functools import lru_cache
 
-from . import sessions
+from . import sessions, terminals
 
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 AGY_BIN = shutil.which("agy") or str(sessions.HOME / ".local/bin/agy")
@@ -94,7 +94,11 @@ def recent_directories(limit=8):
 
 
 def options():
-    return {"agents": {agent: choices(agent) for agent in CHOICES}, "directories": recent_directories()}
+    return {
+        "agents": {agent: choices(agent) for agent in CHOICES},
+        "directories": recent_directories(),
+        "terminals": terminals.available(),
+    }
 
 
 def command(agent, cwd, model_id="", effort="", resume=""):

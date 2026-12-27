@@ -327,7 +327,18 @@ h2 {font-size:18px;letter-spacing:-.45px;line-height:1.45;font-weight:620}
   font:12.5px/1.4 var(--mono); color:var(--term-bright);
   overflow-x:auto; white-space:pre
 }
-#terminal-echo .echo-label {color:var(--term-accent);font-weight:700}
+#terminal-echo .echo-label,#terminal-line-form .echo-label {color:var(--term-accent);font-weight:700}
+#terminal-line-form {
+  display:flex; align-items:center; gap:8px;
+  margin-bottom:7px; padding:4px 6px 4px 10px; border-radius:8px;
+  background:var(--term-bg); border:1px solid var(--term-border);
+  font:12.5px/1.4 var(--mono); color:var(--term-bright)
+}
+#terminal-line-form:focus-within {border-color:var(--term-accent)}
+#terminal-line {color:var(--term-bright); font:inherit}
+#terminal-line::placeholder {color:var(--term-muted)}
+#terminal-line-send {width:28px; height:28px; color:var(--term-bright); border-radius:6px}
+#terminal-line-send:hover:not(:disabled) {background:color-mix(in srgb,var(--term-accent) 20%,transparent); color:var(--term-bright)}
 .terminal + .bottom #latest {
   background:var(--term-surface); color:var(--term-bright);
   border-color:var(--term-border); box-shadow:0 4px 14px #00000055

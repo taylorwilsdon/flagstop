@@ -10,15 +10,20 @@ cd flagstop
 python3 -m flagstop --open
 ```
 
-You need [iTerm2](https://iterm2.com/) to read terminals, reply and start sessions, plus at least one of the supported agent CLIs.
+Works with built-in **macOS Terminal**, [iTerm2](https://iterm2.com/), **tmux**, **WezTerm** and **Kitty** (with remote control enabled), plus at least one of the supported agent CLIs. Sessions running across multiple terminals at once are discovered and controlled together.
 
-You can also double-click **Flagstop.command** in Finder. Allow macOS Automation access to iTerm2 when prompted. Keep the launcher running and bookmark [Flagstop](http://127.0.0.1:8765/). Ctrl+C stops the server. Use `--port 8766` if needed.
+You can also double-click **Flagstop.command** in Finder. Allow macOS Automation access to Terminal or iTerm2 when prompted (Flagstop only contacts whichever app is running). Keep the launcher running and bookmark [Flagstop](http://127.0.0.1:8765/). Ctrl+C stops the server. Use `--port 8766` if needed.
+
+- **macOS Terminal** and **iTerm2** work out of the box via macOS Automation.
+- **tmux** works automatically whenever a tmux server is running — including inside Ghostty, Alacritty, Warp, VS Code or Cursor.
+- **WezTerm** works automatically via its built-in `wezterm cli` socket while WezTerm is running.
+- **Kitty** works automatically when `allow_remote_control yes` and `listen_on unix:/tmp/kitty-{kitty_pid}` (or `KITTY_LISTEN_ON`) are enabled in `kitty.conf`.
 
 For automatic startup, stop the foreground server first, then run `./login.sh install`. This loads a per-user LaunchAgent using /usr/bin/python3 and opens Flagstop. Run `./login.sh remove` to stop and remove it. Reinstall after moving this directory. The background process may need its own Automation permission.
 
 ## Starting a session
 
-Press **N** or the **+** beside the session filter. Pick a harness, a directory and optionally a model and effort level, then start. Flagstop opens a new iTerm2 tab, runs the command in your login shell and selects the session once it appears. Check the new session for a directory trust prompt.
+Press **N** or the **+** beside the session filter. Pick a harness, a directory and optionally a model, effort level and terminal (when more than one supported terminal is available), then start. Flagstop opens a new tab or window in your chosen (or currently running) terminal, runs the command in your login shell and selects the session once it appears. Check the new session for a directory trust prompt.
 
 - Directory suggestions come from each harness's local history, ranked by the number of days used in the past 30, then by last use.
 - **Default** passes no flag, so your harness and project configuration decide.
@@ -30,13 +35,15 @@ Press **N** or the **+** beside the session filter. Pick a harness, a directory 
 - **Needs input** includes detected terminal prompts and idle conversations ending in a question. Status is inferred from the agent's local records and visible screen. It can lag, miss a prompt or mistake a question for a request.
 - In conversation view, **R** focuses the reply box. Enter sends, Shift+Enter adds a line. Unsent drafts stay in the tab until reload. Replies paste into the existing terminal input and press Return.
 - Assistant replies render Markdown locally with [markdown-it](flagstop/web/vendor/markdown-it.LICENSE), including nested lists, fenced code and pipe tables. Scroll wide tables sideways. HTTP and HTTPS links open in a new tab. Images show their alt text, and local file links show the destination on hover. User messages and the terminal stay plain text.
-- Press **T** to toggle terminal view. Flagstop streams the active iTerm2 pane incrementally, matches its iTerm2 theme colors (defaulting to Solarized Dark) and preserves selection on unchanged lines. Review the screen, then **click inside the terminal** or press **R** to focus it. While focused, typing, arrows, Tab, Esc, Enter and Ctrl shortcuts go directly to iTerm2. **Shift+Enter** adds a line. **⌘V** pastes without pressing Return. Click outside or press **Shift+Esc** to use dashboard shortcuts again.
-- Terminal input joins any draft already in iTerm2. Avoid typing in both places at once. Screen updates can lag. Losing focus, a changed prompt or a failed send can discard queued keys. Check the terminal before retrying. The external arrow opens the corresponding iTerm2 pane.
-- For read-only sessions, check **System Settings → Privacy & Security → Automation** and confirm that iTerm2 is running. A terminal outside iTerm2 or Claude in shell mode cannot receive input from Flagstop.
+- Press **T** to toggle terminal view. Flagstop streams the active terminal pane incrementally, matches Terminal.app, iTerm2 and Kitty theme colors (defaulting to Solarized Dark) and preserves selection on unchanged lines.
+- In **iTerm2, tmux, WezTerm and Kitty**, review the screen, then **click inside the terminal** or press **R** to focus it. While focused, typing, arrows, Tab, Esc, Enter and Ctrl shortcuts go directly to the terminal. **Shift+Enter** adds a line. **⌘V** pastes without pressing Return. Click outside or press **Shift+Esc** to use dashboard shortcuts again.
+- In **macOS Terminal**, chat replies and live screen streaming work out of the box, and terminal view provides a line input (press **R** to focus, **Enter** to send a line or press **Enter** alone to confirm a prompt). Because Terminal.app's built-in scripting dictionary only provides `do script` (which always appends Return) and Flagstop never uses Accessibility or simulated global keystrokes, use the external arrow (**Show in Terminal**) when you need individual arrow keys, Esc or Ctrl shortcuts.
+- Terminal input joins any draft already in the terminal. Avoid typing in both places at once. Screen updates can lag. Losing focus, a changed prompt or a failed send can discard queued keys. Check the terminal before retrying. The external arrow opens the corresponding window, tab or pane.
+- For read-only sessions, check **System Settings → Privacy & Security → Automation** (for Terminal or iTerm2) and confirm that a supported terminal is running. A terminal without a supported backend (outside tmux) or Claude in shell mode cannot receive input from Flagstop.
 
 ## Ending a session
 
-The power button beside the external arrow ends the selected session after you confirm. Flagstop rechecks the session, terminal and pane, then sends the agent SIGTERM so it can save its transcript and stop its child processes. An agent still running after five seconds is killed. Finally, Flagstop closes its iTerm2 pane, which closes the tab or window too when nothing else is in it. Other tabs and splits stay open. Work in progress is interrupted. A shared Codex daemon keeps running.
+The power button beside the external arrow ends the selected session after you confirm. Flagstop rechecks the session, terminal and pane, then sends the agent SIGTERM so it can save its transcript and stop its child processes. An agent still running after five seconds is killed. Finally, Flagstop closes its pane or window (in macOS Terminal, single-tab windows close cleanly while sibling tabs in a multi-tab window stay open). Other tabs and splits stay open. Work in progress is interrupted. A shared Codex daemon keeps running.
 
 ## Git worktrees and pull requests
 
@@ -48,7 +55,7 @@ Local details use Git in the session's reported directory. For GitHub.com PRs, i
 
 ## Unfinished work
 
-Switch to **Unfinished** in the header (or press **U**) to find what Claude Code sessions from the past 30 days left behind. Each item shows its evidence and up to three related sessions. Choose a closed session to resume it in a new iTerm2 tab, or an open one to jump to it. Dismissed items return when the work changes. Dismissals are stored in the browser.
+Switch to **Unfinished** in the header (or press **U**) to find what Claude Code sessions from the past 30 days left behind. Each item shows its evidence and up to three related sessions. Choose a closed session to resume it in a new terminal tab or window, or an open one to jump to it. Dismissed items return when the work changes. Dismissals are stored in the browser.
 
 **Never landed** comes from Git and GitHub and spends no tokens. Starting from the directories where sessions ran, Flagstop lists:
 
@@ -112,9 +119,9 @@ Flagstop asks each installed CLI: `claude -p /usage`, the Codex app-server's rat
 
 The page polls while open. The server matches the current user's live standard-input terminals via `lsof` against Claude's session records, open Codex rollouts and writer locks, and agy presence locks. It reads recent messages from local JSONL files and read-only SQLite databases. It shows up to 60 messages, using a bounded log tail. Tool output, some attachments and older messages can be missing. These formats can change with CLI updates.
 
-When Codex shares a daemon, Flagstop first looks for a unique workspace match. If multiple terminals or threads share the directory, it checks a bounded tail of each current process's Markdown stream in the read-only Codex log database. The last 80 characters of the latest assistant reply must match uniquely and the timestamps must agree within five seconds. Short, incomplete or duplicate replies and unavailable logs can leave a terminal unmatched. In that case messages and usage stay hidden and you can use terminal view. Shell choice doesn't matter. Remote processes, detached jobs and terminals behind multiplexers may be invisible or read-only.
+When Codex shares a daemon, Flagstop first looks for a unique workspace match. If multiple terminals or threads share the directory, it checks a bounded tail of each current process's Markdown stream in the read-only Codex log database. The last 80 characters of the latest assistant reply must match uniquely and the timestamps must agree within five seconds. Short, incomplete or duplicate replies and unavailable logs can leave a terminal unmatched. In that case messages and usage stay hidden and you can use terminal view. Shell choice doesn't matter. Remote processes, detached jobs and unsupported terminals outside tmux may be invisible or read-only.
 
-iTerm2 Automation opens tabs for new sessions, reads matching panes and sends input after rechecking the session, terminal, pane and foreground process. No accessibility or simulated global keystrokes are used. The server listens only on IPv4 loopback, checks browser origins and serves assets locally. Other local processes can access it. Use on a trusted Mac and avoid forwarding the port. No conversation history is written by Flagstop. It leaves your Mac only when you click **Review with Claude**. The usage tracker reads each recent log once per server run, then only new data, and keeps token counts in memory.
+macOS Automation (for Terminal and iTerm2) and built-in local CLIs (for tmux, WezTerm and Kitty) open tabs or windows for new sessions, read matching panes and send input after rechecking the session, terminal, pane and foreground process. No accessibility or simulated global keystrokes are used. The server listens only on IPv4 loopback, checks browser origins and serves assets locally. Other local processes can access it. Use on a trusted Mac and avoid forwarding the port. No conversation history is written by Flagstop. It leaves your Mac only when you click **Review with Claude**. The usage tracker reads each recent log once per server run, then only new data, and keeps token counts in memory.
 
 Run `python3 -m unittest` for the smoke tests. With Node.js available, `node --test tests/*.mjs` checks the browser renderers.
 
